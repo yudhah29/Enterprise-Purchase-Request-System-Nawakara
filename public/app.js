@@ -74,6 +74,8 @@ const badge = (status) =>
   `<span class="badge ${status}">${statusLabels[status]}</span>`;
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#editor");
+const confirmation = document.querySelector("#confirmation");
+let editorSnapshot = "";
 let user,
   requests = [],
   current = null,
@@ -98,6 +100,7 @@ async function api(path, options = {}) {
     if (response.status === 401 && user) {
       user = null;
       dialog.close();
+      confirmation.close();
       renderLogin();
     }
     const error = new Error(
@@ -124,7 +127,99 @@ function toast(message, error = false) {
 const brand = () =>
   `<div class="brand"><span class="brand-icon">${icon("logo")}</span>procura<span class="muted">.</span></div>`;
 
+// All sensitive actions share one modal. Nothing is changed before explicit confirmation.
+function confirmAction({
+  title,
+  description,
+  confirmLabel,
+  danger = false,
+  request = null,
+  comment = null,
+  onConfirm,
+}) {
+  if (confirmation.open) return Promise.resolve(null);
+  confirmation.innerHTML = `<form id="confirmation-form">
+    <div class="confirmation-body"><span class="confirmation-icon ${danger ? "danger" : ""}">${icon(danger ? "close" : "shield")}</span>
+      <h2 id="confirmation-title">${esc(title)}</h2><p id="confirmation-description">${esc(description)}</p>
+      ${request ? `<dl class="confirmation-summary"><div><dt>Nomor pengajuan</dt><dd>${esc(request.number)}</dd></div><div><dt>Pemohon</dt><dd>${esc(request.requester_name)}</dd></div><div><dt>Keperluan</dt><dd>${esc(request.purpose)}</dd></div><div><dt>Total</dt><dd>${money(request.total_rupiah)}</dd></div></dl>` : ""}
+      ${comment ? `<label class="field">${comment.required ? "Alasan penolakan" : "Komentar (opsional)"}<textarea id="confirmation-comment" maxlength="1000" ${comment.required ? "required" : ""} placeholder="${comment.required ? "Jelaskan alasan penolakan…" : "Tambahkan catatan…"}">${esc(comment.value ?? "")}</textarea></label>` : ""}
+      <div id="confirmation-error" class="form-error" role="alert" hidden></div>
+    </div><div class="confirmation-footer"><button type="button" class="btn" id="confirmation-cancel" autofocus>Batal</button><button type="submit" class="btn ${danger ? "danger-solid" : "primary"}" id="confirmation-submit">${esc(confirmLabel)}</button></div>
+  </form>`;
+  return new Promise((resolve, reject) => {
+    let busy = false;
+    let outcome = null;
+    let failure = null;
+    // Settle only after the close event so it cannot cancel a subsequently opened modal.
+    confirmation.addEventListener(
+      "close",
+      () => {
+        if (failure) reject(failure);
+        else resolve(outcome);
+      },
+      { once: true },
+    );
+    confirmation.oncancel = (event) => {
+      if (busy) event.preventDefault();
+    };
+    document.querySelector("#confirmation-cancel").onclick = () =>
+      confirmation.close();
+    const commentInput = document.querySelector("#confirmation-comment");
+    commentInput?.addEventListener("input", () =>
+      commentInput.setCustomValidity(""),
+    );
+    document.querySelector("#confirmation-form").onsubmit = async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      const value = commentInput?.value.trim() ?? "";
+      if (comment?.required && !value) {
+        commentInput.setCustomValidity("Alasan penolakan wajib diisi.");
+        commentInput.reportValidity();
+        return;
+      }
+      busy = true;
+      const buttons = confirmation.querySelectorAll("button");
+      buttons.forEach((button) => {
+        button.disabled = true;
+      });
+      if (commentInput) commentInput.disabled = true;
+      const submit = document.querySelector("#confirmation-submit");
+      submit.textContent = "Memproses…";
+      const errorBox = document.querySelector("#confirmation-error");
+      errorBox.hidden = true;
+      try {
+        const result = await onConfirm(value);
+        outcome = { value: result };
+        confirmation.close();
+      } catch (error) {
+        if (
+          ["VERSION_CONFLICT", "INVALID_STATUS", "UNAUTHENTICATED"].includes(
+            error.code,
+          ) ||
+          !confirmation.open
+        ) {
+          failure = error;
+          confirmation.close();
+        } else {
+          errorBox.textContent = error.message;
+          errorBox.hidden = false;
+        }
+      } finally {
+        busy = false;
+        buttons.forEach((button) => {
+          button.disabled = false;
+        });
+        if (commentInput) commentInput.disabled = false;
+        submit.textContent = confirmLabel;
+      }
+    };
+    confirmation.showModal();
+  });
+}
+
 function renderLogin() {
+  clearTimeout(toastTimer);
+  document.querySelector("#toast").hidden = true;
   app.innerHTML = `<main class="login">
     <section class="login-story">${brand()}<div><div class="eyebrow">A little structure. A lot of clarity.</div>
       <h1>Pengadaan yang rapi.<br><em>Keputusan yang pasti.</em></h1>
@@ -205,7 +300,14 @@ function shell(content) {
       <main class="content" id="content">${content}</main></div></div>`;
   document.querySelector("#logout").addEventListener("click", async () => {
     try {
-      await api("/auth/logout", { method: "POST" });
+      const confirmed = await confirmAction({
+        title: "Keluar dari workspace?",
+        description:
+          "Anda perlu masuk kembali untuk melanjutkan pengelolaan pengajuan.",
+        confirmLabel: "Ya, keluar",
+        onConfirm: () => api("/auth/logout", { method: "POST" }),
+      });
+      if (!confirmed) return;
       user = null;
       requests = [];
       current = null;
@@ -287,7 +389,7 @@ function renderTable() {
         .includes(term),
   );
   document.querySelector("#request-table").innerHTML = rows.length
-    ? `<div class="table-scroll"><table><thead><tr><th>Nomor & keperluan</th><th>Pemohon</th><th>Tanggal</th><th class="num">Total pengajuan</th><th>Status</th><th></th></tr></thead><tbody>
+    ? `<div class="table-scroll"><table><thead><tr><th>Nomor & keperluan</th><th>Pemohon</th><th>Tanggal</th><th class="num">Total pengajuan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
     ${rows
       .map(
         (
@@ -295,7 +397,7 @@ function renderTable() {
         ) => `<tr><td><div class="request-number">${esc(r.number)}</div><div class="purpose-cell" title="${esc(r.purpose)}">${esc(r.purpose)}</div></td>
       <td data-label="Pemohon"><div class="requester"><span class="avatar">${esc(initials(r.requester_name))}</span><div>${esc(r.requester_name)}<small>${r.item_count} barang</small></div></div></td>
       <td class="muted" data-label="Tanggal">${date(r.request_date)}</td><td class="num amount" data-label="Total pengajuan">${money(r.total_rupiah)}</td><td data-label="Status">${badge(r.status)}</td>
-      <td><button class="link-btn" data-detail="${r.id}" aria-label="Lihat detail ${esc(r.number)}">Detail ${icon("arrow")}</button></td></tr>`,
+      <td data-label="Aksi"><div class="row-actions"><button class="btn sm" data-detail="${r.id}" aria-label="Lihat detail ${esc(r.number)}">Detail ${icon("arrow")}</button>${user.role === "MANAGER" && r.status === "SUBMITTED" && r.requester_id !== user.id ? `<button class="btn sm primary" data-row-action="approve" data-id="${r.id}" aria-label="Setujui ${esc(r.number)}">${icon("check")} Setujui</button><button class="btn sm danger" data-row-action="reject" data-id="${r.id}" aria-label="Tolak ${esc(r.number)}">${icon("close")} Tolak</button>` : ""}</div></td></tr>`,
       )
       .join("")}
     </tbody></table></div><div class="table-footer"><span>Menampilkan ${rows.length} dari ${requests.length} pengajuan</span><span>Terbaru terlebih dahulu · Maks. 200 pengajuan</span></div>`
@@ -307,6 +409,12 @@ function renderTable() {
         loadDetail(Number(button.dataset.detail)),
       ),
     );
+  document.querySelectorAll("[data-row-action]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const request = requests.find((r) => r.id === Number(button.dataset.id));
+      if (request) decide(button.dataset.rowAction, request, true);
+    }),
+  );
 }
 async function loadDetail(id) {
   try {
@@ -360,21 +468,51 @@ function renderDetail() {
       button.addEventListener("click", () => decide(button.dataset.action)),
     );
 }
-async function decide(action) {
-  const buttons = document.querySelectorAll("[data-action]");
-  buttons.forEach((b) => {
-    b.disabled = true;
-  });
-  const comment = document.querySelector("#action-comment").value;
-  const errorBox = document.querySelector("#action-error");
-  errorBox.hidden = true;
+async function decide(action, request = current, fromList = false) {
+  const labels = {
+    submit: [
+      "Ajukan untuk persetujuan?",
+      "Setelah diajukan, detail barang tidak dapat diubah.",
+      "Ya, ajukan",
+    ],
+    approve: [
+      "Setujui pengajuan ini?",
+      "Pastikan kebutuhan dan nominal sudah sesuai. Persetujuan ini bersifat final.",
+      "Ya, setujui",
+    ],
+    reject: [
+      "Tolak pengajuan ini?",
+      "Berikan alasan penolakan. Keputusan ini bersifat final dan tidak dapat diubah.",
+      "Ya, tolak",
+    ],
+  };
+  const [title, description, confirmLabel] = labels[action];
   try {
-    current = await api(`/requests/${current.id}/${action}`, {
-      method: "POST",
-      body: JSON.stringify({ version: current.version, comment }),
+    const confirmed = await confirmAction({
+      title,
+      description,
+      confirmLabel,
+      danger: action === "reject",
+      request,
+      comment: {
+        required: action === "reject",
+        value: fromList
+          ? ""
+          : (document.querySelector("#action-comment")?.value ?? ""),
+      },
+      onConfirm: (comment) =>
+        api(`/requests/${request.id}/${action}`, {
+          method: "POST",
+          body: JSON.stringify({ version: request.version, comment }),
+        }),
     });
+    if (!confirmed) return;
     requests = await api("/requests");
-    renderDetail();
+    if (fromList) renderList();
+    else {
+      current = confirmed.value;
+      renderDetail();
+    }
     toast(
       action === "submit"
         ? "Pengajuan berhasil dikirim untuk persetujuan."
@@ -382,18 +520,45 @@ async function decide(action) {
     );
   } catch (error) {
     if (error.code === "VERSION_CONFLICT" || error.code === "INVALID_STATUS") {
-      await loadDetail(current.id);
+      if (fromList) await loadList();
+      else await loadDetail(request.id);
       toast(`${error.message} Data terbaru sudah dimuat.`, true);
-    } else if (errorBox.isConnected) {
-      errorBox.textContent = error.message;
-      errorBox.hidden = false;
     } else toast(error.message, true);
-  } finally {
-    buttons.forEach((b) => {
-      b.disabled = false;
-    });
   }
 }
+
+function draftPayload(form) {
+  return {
+    purpose: form.purpose.value,
+    request_date: form.request_date.value,
+    items: [...document.querySelectorAll("#item-rows tr")].map((row) => ({
+      name: row.querySelector(".item-name").value,
+      quantity: Number(row.querySelector(".item-qty").value),
+      unit_price_rupiah: Number(row.querySelector(".item-price").value),
+    })),
+    ...(editing ? { version: editing.version } : {}),
+  };
+}
+
+async function closeEditor() {
+  if (
+    JSON.stringify(draftPayload(document.querySelector("#request-form"))) !==
+    editorSnapshot
+  ) {
+    await confirmAction({
+      title: "Buang perubahan draft?",
+      description:
+        "Perubahan yang belum disimpan akan hilang jika Anda menutup form ini.",
+      confirmLabel: "Ya, buang perubahan",
+      danger: true,
+      onConfirm: () => dialog.close(),
+    });
+  } else dialog.close();
+}
+dialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeEditor();
+});
 
 function openEditor(request = null) {
   editing = request;
@@ -409,10 +574,10 @@ function openEditor(request = null) {
     </div><div class="modal-foot"><small>Draft boleh disimpan tanpa barang. Minimal satu barang diperlukan untuk submit.</small><div class="action-buttons"><button class="btn" type="button" id="cancel-editor">Batal</button><button class="btn primary" type="submit">Simpan draft ${icon("arrow")}</button></div></div></form>`;
   document
     .querySelector("#close-editor")
-    .addEventListener("click", () => dialog.close());
+    .addEventListener("click", closeEditor);
   document
     .querySelector("#cancel-editor")
-    .addEventListener("click", () => dialog.close());
+    .addEventListener("click", closeEditor);
   document.querySelector("#add-item").addEventListener("click", () => {
     if (document.querySelectorAll("#item-rows tr").length >= 100)
       return toast("Maksimal 100 barang per pengajuan.", true);
@@ -424,11 +589,20 @@ function openEditor(request = null) {
       );
     updateEditorTotal();
   });
-  document.querySelector("#item-rows").addEventListener("click", (e) => {
+  document.querySelector("#item-rows").addEventListener("click", async (e) => {
     const button = e.target.closest("[data-remove]");
     if (button) {
-      button.closest("tr").remove();
-      updateEditorTotal();
+      const row = button.closest("tr");
+      await confirmAction({
+        title: "Hapus barang dari draft?",
+        description: `Barang ${row.querySelector(".item-name").value.trim() || "ini"} akan dihapus dari form. Perubahan berlaku setelah draft disimpan.`,
+        confirmLabel: "Ya, hapus barang",
+        danger: true,
+        onConfirm: () => {
+          row.remove();
+          updateEditorTotal();
+        },
+      });
     }
   });
   document
@@ -436,6 +610,9 @@ function openEditor(request = null) {
     .addEventListener("input", updateEditorTotal);
   document.querySelector("#request-form").addEventListener("submit", saveDraft);
   updateEditorTotal();
+  editorSnapshot = JSON.stringify(
+    draftPayload(document.querySelector("#request-form")),
+  );
   dialog.showModal();
 }
 function itemRow(item) {
@@ -456,24 +633,33 @@ async function saveDraft(event) {
   event.preventDefault();
   const form = event.currentTarget,
     button = form.querySelector("[type=submit]");
-  const payload = {
-    purpose: form.purpose.value,
-    request_date: form.request_date.value,
-    items: [...document.querySelectorAll("#item-rows tr")].map((row) => ({
-      name: row.querySelector(".item-name").value,
-      quantity: Number(row.querySelector(".item-qty").value),
-      unit_price_rupiah: Number(row.querySelector(".item-price").value),
-    })),
-    ...(editing ? { version: editing.version } : {}),
-  };
+  const payload = draftPayload(form);
   button.disabled = true;
   const errorBox = document.querySelector("#editor-error");
   errorBox.hidden = true;
   try {
-    current = await api(editing ? `/requests/${editing.id}` : "/requests", {
-      method: editing ? "PUT" : "POST",
-      body: JSON.stringify(payload),
+    const confirmed = await confirmAction({
+      title: editing ? "Simpan perubahan draft?" : "Simpan draft baru?",
+      description:
+        "Periksa kembali data pengajuan sebelum menyimpannya. Draft masih dapat diedit sebelum diajukan.",
+      confirmLabel: "Ya, simpan draft",
+      request: {
+        number: editing?.number ?? "Draft baru",
+        requester_name: user.name,
+        purpose: payload.purpose,
+        total_rupiah: payload.items.reduce(
+          (sum, item) => sum + item.quantity * item.unit_price_rupiah,
+          0,
+        ),
+      },
+      onConfirm: () =>
+        api(editing ? `/requests/${editing.id}` : "/requests", {
+          method: editing ? "PUT" : "POST",
+          body: JSON.stringify(payload),
+        }),
     });
+    if (!confirmed) return;
+    current = confirmed.value;
     dialog.close();
     requests = await api("/requests");
     renderDetail();

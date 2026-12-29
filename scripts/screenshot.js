@@ -5,7 +5,7 @@ import { openDatabase } from "../src/database.js";
 import { createApp } from "../src/app.js";
 import { seedDemo } from "./seed.js";
 
-// Isolated demo database: screenshot generation never mutates the user's data.
+// Isolated demo database: browser checks never mutate the user's data.
 const db = openDatabase();
 seedDemo(db);
 const server = createApp(db).listen(0, "127.0.0.1");
@@ -17,24 +17,39 @@ try {
     viewport: { width: 1440, height: 1000 },
     deviceScaleFactor: 1,
   });
-  const errors = [];
+  const errors = [],
+    mutations = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (["POST", "PUT"].includes(request.method()))
+      mutations.push(new URL(request.url()).pathname);
+  });
+  const popup = page.locator("#confirmation");
+  const confirm = (name) =>
+    popup.getByRole("button", { name, exact: true }).click();
+  const cancel = () => confirm("Batal");
+  const countRequests = () =>
+    db.prepare("SELECT count(*) AS n FROM purchase_requests").get().n;
+  const lastRequest = () =>
+    db
+      .prepare("SELECT * FROM purchase_requests ORDER BY id DESC LIMIT 1")
+      .get();
+  const shot = (name) =>
+    page.screenshot({ path: `docs/screenshots/${name}.png`, fullPage: true });
   mkdirSync("docs/screenshots", { recursive: true });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByRole("heading", { name: "Masuk ke workspace" }).waitFor();
-  await page.screenshot({
-    path: "docs/screenshots/01-login.png",
-    fullPage: true,
-  });
+  await shot("01-login");
   await page.getByRole("button", { name: "Karyawan", exact: true }).click();
   await page.getByRole("button", { name: "Masuk ke workspace" }).click();
   await page.getByRole("heading", { name: "Pengajuan pembelian" }).waitFor();
-  await page.screenshot({
-    path: "docs/screenshots/02-dashboard.png",
-    fullPage: true,
-  });
+  assert.equal(
+    await page.locator("[data-row-action]").count(),
+    0,
+    "Employees have no decision buttons",
+  );
+  await shot("02-dashboard");
 
-  // Exercise a full browser journey, including draft editing and persisted reload.
   await page
     .getByRole("button", { name: "Buat pengajuan", exact: true })
     .click();
@@ -44,71 +59,245 @@ try {
   await page.getByLabel("Nama barang", { exact: true }).fill("Mouse wireless");
   await page.getByLabel("Jumlah barang", { exact: true }).fill("2");
   await page.getByLabel("Harga satuan rupiah", { exact: true }).fill("250000");
-  await page.screenshot({
-    path: "docs/screenshots/03-create-request.png",
-    fullPage: true,
-  });
-  await page.getByRole("button", { name: "Simpan draft" }).click();
+
+  // Dirty editor, Escape and item deletion all honor cancellation.
+  await page.locator("#cancel-editor").click();
+  await popup
+    .getByRole("heading", { name: "Buang perubahan draft?" })
+    .waitFor();
+  await cancel();
+  assert.equal(await page.locator("#editor").evaluate((el) => el.open), true);
+  await page.keyboard.press("Escape");
+  await popup
+    .getByRole("heading", { name: "Buang perubahan draft?" })
+    .waitFor();
+  await cancel();
+  await page.getByRole("button", { name: "Tambah barang" }).click();
+  await page
+    .getByRole("button", { name: "Hapus barang", exact: true })
+    .last()
+    .click();
+  await popup
+    .getByRole("heading", { name: "Hapus barang dari draft?" })
+    .waitFor();
+  await cancel();
+  assert.equal(await page.locator("#item-rows tr").count(), 2);
+  await page
+    .getByRole("button", { name: "Hapus barang", exact: true })
+    .last()
+    .click();
+  await confirm("Ya, hapus barang");
+  assert.equal(await page.locator("#item-rows tr").count(), 1);
+  await shot("03-create-request");
+
+  const originalCount = countRequests(),
+    beforeSave = mutations.length;
+  await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
+  await popup.getByRole("heading", { name: "Simpan draft baru?" }).waitFor();
+  assert.equal(countRequests(), originalCount);
+  assert.equal(
+    mutations.length,
+    beforeSave,
+    "Opening confirmation sends no mutation",
+  );
+  await cancel();
+  assert.equal(countRequests(), originalCount);
+  await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
+  await confirm("Ya, simpan draft");
   await page
     .getByRole("heading", { name: "Informasi pengajuan", exact: true })
     .waitFor();
+  assert.equal(countRequests(), originalCount + 1);
   assert.equal(
     await page.getByText("Mouse wireless", { exact: true }).count(),
     1,
   );
-  await page.getByRole("button", { name: "Edit draft" }).click();
+  await page.getByRole("button", { name: "Edit draft", exact: true }).click();
   await page.getByLabel("Jumlah barang", { exact: true }).fill("3");
-  await page.getByRole("button", { name: "Simpan draft" }).click();
+  await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
+  await confirm("Ya, simpan draft");
   await page
-    .getByRole("button", { name: "Ajukan untuk persetujuan" })
+    .getByRole("button", { name: "Ajukan untuk persetujuan", exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "Ajukan untuk persetujuan" }).click();
+  assert.equal(lastRequest().total_rupiah, 750000);
+
+  await page
+    .getByRole("button", { name: "Ajukan untuk persetujuan", exact: true })
+    .click();
+  await popup
+    .getByRole("heading", { name: "Ajukan untuk persetujuan?" })
+    .waitFor();
+  await cancel();
+  assert.equal(lastRequest().status, "DRAFT");
+  await page
+    .getByRole("button", { name: "Ajukan untuk persetujuan", exact: true })
+    .click();
+  await confirm("Ya, ajukan");
   await page
     .getByRole("heading", { name: "Diajukan untuk persetujuan", exact: true })
     .waitFor();
+
+  const beforeLogout = mutations.length;
   await page.getByRole("button", { name: "Keluar dari workspace" }).click();
+  await popup
+    .getByRole("heading", { name: "Keluar dari workspace?" })
+    .waitFor();
+  await cancel();
+  assert.equal(
+    mutations.length,
+    beforeLogout,
+    "Canceled logout sends no request",
+  );
+  await page.getByRole("button", { name: "Keluar dari workspace" }).click();
+  await confirm("Ya, keluar");
   await page.getByRole("button", { name: "Manajer", exact: true }).click();
   await page.getByRole("button", { name: "Masuk ke workspace" }).click();
   await page
     .getByRole("heading", { name: "Pengajuan pembelian", exact: true })
     .waitFor();
+  assert.equal(
+    await page.getByRole("columnheader", { name: "Aksi", exact: true }).count(),
+    1,
+  );
+  assert.equal(await page.locator('[data-row-action="approve"]').count(), 3);
+  assert.equal(await page.locator('[data-row-action="reject"]').count(), 3);
+  await shot("07-table-actions");
   await page.getByRole("button", { name: /Perlu persetujuan/ }).click();
-  await page
-    .getByRole("row")
-    .filter({ hasText: "Browser smoke test" })
-    .getByRole("button", { name: /Lihat detail/ })
-    .click();
-  await page
-    .getByLabel("Komentar / alasan penolakan")
+
+  const row = page.getByRole("row").filter({ hasText: "Browser smoke test" });
+  const requestId = lastRequest().id;
+  const beforeApprove = mutations.length;
+  await row.locator('[data-row-action="approve"]').click();
+  await popup
+    .getByRole("heading", { name: "Setujui pengajuan ini?" })
+    .waitFor();
+  assert.ok((await popup.textContent()).includes(lastRequest().number));
+  await cancel();
+  assert.equal(lastRequest().status, "SUBMITTED");
+  assert.equal(mutations.length, beforeApprove);
+  await row.locator('[data-row-action="approve"]').click();
+  await page.keyboard.press("Escape");
+  assert.equal(lastRequest().status, "SUBMITTED");
+  await row.locator('[data-row-action="approve"]').click();
+  await popup
+    .getByLabel("Komentar (opsional)")
     .fill("Disetujui sesuai kebutuhan tim.");
-  await page.screenshot({
-    path: "docs/screenshots/04-approval.png",
-    fullPage: true,
-  });
-  await page
-    .getByRole("button", { name: "Setujui pengajuan", exact: true })
-    .click();
-  await page
-    .getByRole("heading", { name: "Pengajuan disetujui", exact: true })
+  await shot("04-approval");
+
+  // A server failure keeps the modal open with the comment intact, enabling a deliberate retry.
+  await page.route(`**/api/requests/${requestId}/approve`, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Koneksi penyimpanan gagal. Silakan coba lagi.",
+        },
+      }),
+    }),
+  );
+  await confirm("Ya, setujui");
+  await popup
+    .getByRole("alert")
+    .filter({ hasText: "Koneksi penyimpanan gagal" })
     .waitFor();
-  await page.screenshot({
-    path: "docs/screenshots/05-audit-trail.png",
-    fullPage: true,
+  assert.equal(lastRequest().status, "SUBMITTED");
+  assert.equal(
+    await popup.getByLabel("Komentar (opsional)").inputValue(),
+    "Disetujui sesuai kebutuhan tim.",
+  );
+  await page.unroute(`**/api/requests/${requestId}/approve`);
+
+  // Delay the real mutation: Escape cannot bypass the busy state.
+  await page.route(`**/api/requests/${requestId}/approve`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.continue();
   });
-  await page.reload();
+  const beforeConfirm = mutations.length;
+  await confirm("Ya, setujui");
+  await page.keyboard.press("Escape");
+  assert.equal(await popup.evaluate((el) => el.open), true);
+  assert.equal(
+    await popup
+      .getByRole("button", { name: "Batal", exact: true })
+      .isDisabled(),
+    true,
+  );
   await page
-    .getByRole("heading", { name: "Pengajuan pembelian", exact: true })
+    .getByText("Keputusan berhasil disimpan.", { exact: true })
     .waitFor();
+  await page.unroute(`**/api/requests/${requestId}/approve`);
+  assert.equal(mutations.length, beforeConfirm + 1);
+  assert.equal(lastRequest().status, "APPROVED");
   assert.equal(
     await page
       .getByRole("row")
       .filter({ hasText: "Browser smoke test" })
-      .getByText("Disetujui", { exact: true })
       .count(),
-    1,
+    0,
+    "Decided request leaves approval queue",
   );
+  await page
+    .getByRole("button", { name: "Semua pengajuan", exact: true })
+    .click();
+  await row.getByRole("button", { name: /Lihat detail/ }).click();
+  await page
+    .getByRole("heading", { name: "Pengajuan disetujui", exact: true })
+    .waitFor();
+  await shot("05-audit-trail");
+  await page.reload();
+  await page
+    .getByRole("heading", { name: "Pengajuan pembelian", exact: true })
+    .waitFor();
+  assert.equal(await row.getByText("Disetujui", { exact: true }).count(), 1);
+  assert.equal(await row.locator("[data-row-action]").count(), 0);
 
-  // Search/filter and responsive checks.
+  // Reject directly from the table: blank and whitespace reasons never hit the API.
+  const sariRow = page
+    .getByRole("row")
+    .filter({ hasText: "Materi cetak untuk kegiatan operasional" });
+  await sariRow.locator('[data-row-action="reject"]').click();
+  const beforeReject = mutations.length;
+  await confirm("Ya, tolak");
+  assert.equal(mutations.length, beforeReject);
+  await popup.getByLabel("Alasan penolakan").fill("   ");
+  await confirm("Ya, tolak");
+  assert.equal(mutations.length, beforeReject);
+  await popup
+    .getByLabel("Alasan penolakan")
+    .fill("Anggaran cetak belum tersedia.");
+  await shot("08-reject-confirmation");
+  await confirm("Ya, tolak");
+  await sariRow.getByText("Ditolak", { exact: true }).waitFor();
+  assert.equal(await sariRow.locator("[data-row-action]").count(), 0);
+
+  // Detail buttons use the same confirmation modal.
+  const pendingRow = page
+    .getByRole("row")
+    .filter({ hasText: "Perlengkapan kerja tim Engineering" });
+  await pendingRow.getByRole("button", { name: /Lihat detail/ }).click();
+  await page
+    .getByRole("button", { name: "Setujui pengajuan", exact: true })
+    .click();
+  await popup
+    .getByRole("heading", { name: "Setujui pengajuan ini?" })
+    .waitFor();
+  await cancel();
+  await page
+    .getByRole("button", { name: "Tolak pengajuan", exact: true })
+    .click();
+  await popup.getByLabel("Alasan penolakan").fill("Kebutuhan sudah dipenuhi.");
+  await confirm("Ya, tolak");
+  await page
+    .getByRole("heading", { name: "Pengajuan ditolak", exact: true })
+    .waitFor();
+  await page.getByText("Kebutuhan sudah dipenuhi.", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Kembali ke daftar", exact: true })
+    .click();
+
+  // Search/filter, discard confirmation and responsive checks.
   await page
     .getByRole("searchbox", { name: "Cari pengajuan" })
     .fill("does-not-exist");
@@ -117,22 +306,34 @@ try {
     .waitFor();
   await page.getByRole("searchbox", { name: "Cari pengajuan" }).fill("");
   await page.getByRole("button", { name: "Ditolak", exact: true }).click();
-  assert.equal(await page.locator("tbody tr").count(), 1);
+  assert.equal(await page.locator("tbody tr").count(), 3);
   await page.getByRole("button", { name: "Semua", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Buat pengajuan", exact: true })
+    .click();
+  await page
+    .getByLabel("Keperluan pembelian", { exact: true })
+    .fill("Unsaved draft");
+  await page.locator("#close-editor").click();
+  await confirm("Ya, buang perubahan");
+  assert.equal(await page.locator("#editor").evaluate((el) => el.open), false);
+  assert.equal(countRequests(), originalCount + 1);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: "docs/screenshots/06-mobile.png",
-    fullPage: true,
-  });
+  await shot("06-mobile");
+  await page.getByRole("button", { name: "Keluar dari workspace" }).click();
+  await popup
+    .getByRole("heading", { name: "Keluar dari workspace?" })
+    .waitFor();
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
-    "No page-level horizontal overflow on mobile",
+    "No horizontal overflow on mobile",
   );
+  await cancel();
   assert.deepEqual(errors, []);
   console.log(
-    "Browser smoke checks passed. Six screenshots saved in docs/screenshots/.",
+    "Browser checks passed: table actions, confirmation/cancel, required rejection reason, busy/error handling, draft/discard/logout, search/filter and mobile. Eight screenshots saved.",
   );
 } finally {
   await browser?.close();

@@ -41,6 +41,8 @@ Password di atas adalah kredensial fixture untuk demo lokal. Password disimpan s
 ## Fitur dan aturan bisnis
 
 - Buat, lihat daftar/detail, edit draft, submit, approve, reject, dan lihat audit trail.
+- Kolom **Aksi** menyediakan Detail serta Setujui/Tolak untuk manajer pada request Submitted milik orang lain. Keputusan juga tersedia di halaman detail.
+- Modal konfirmasi wajib sebelum simpan draft, submit, approve/reject, logout, hapus barang, dan membuang perubahan form. Modal keputusan menampilkan ringkasan pengajuan; penolakan wajib beralasan. Batal/Escape tidak mengubah data, dan tombol dikunci selama proses berlangsung.
 - Satu pengajuan memiliki nomor unik, pemohon dari session, tanggal request, keperluan, status, versi, item, dan total.
 - Draft boleh kosong; submit memerlukan minimal satu barang. Maksimal 100 barang per request.
 - Jumlah dan harga adalah bilangan bulat positif. Seluruh nilai uang menggunakan **rupiah penuh**, tanpa pecahan. Total maksimal Rp1 triliun.
@@ -67,7 +69,7 @@ npx playwright install chromium
 npm run screenshot
 ```
 
-Script menjalankan server sendiri pada port acak dengan database in-memory. Pemeriksaan browser mencakup login, membuat/edit draft, submit, approval, persistensi setelah reload, pencarian, filter, serta layout mobile. Data kerja lokal tidak diubah. Screenshot ada di [docs/screenshots](docs/screenshots).
+Script menjalankan server sendiri pada port acak dengan database in-memory. Pemeriksaan browser mencakup login, membuat/edit draft, submit, approval dari tabel dan keputusan dari detail, pembatalan konfirmasi tanpa mutation, alasan penolakan kosong, kondisi API gagal/sedang memproses, logout, penghapusan barang, pembuangan perubahan, persistensi setelah reload, pencarian, filter, serta layout mobile. Data kerja lokal tidak diubah. Delapan screenshot ada di [docs/screenshots](docs/screenshots).
 
 Node 22 dapat menampilkan peringatan bahwa `node:sqlite` masih eksperimental; peringatan tersebut tidak menghalangi aplikasi atau tes. File lock npm disertakan agar instalasi dapat direproduksi. GitHub Actions menjalankan tes dan syntax check pada Node 22 dan 24.
 

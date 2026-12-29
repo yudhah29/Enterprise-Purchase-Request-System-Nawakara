@@ -44,6 +44,10 @@ Versions prevent stale browser tabs from overwriting or deciding outdated data. 
 
 Audit failure is tested using a temporary database trigger that aborts history insertion. There is no exposed failure-injection API in the running app.
 
+## Confirmation UX
+
+The table exposes approve/reject only to managers for another user's Submitted request. Both table and detail actions share one accessible native dialog with a request summary and a required rejection reason. The same confirmation helper covers save, submit, logout, removing draft items and discarding unsaved changes. Opening or canceling a modal sends no mutation. Escape cancels before processing; while a mutation is pending, cancellation and repeated submission are disabled. Recoverable errors stay in the dialog with the comment intact; stale decisions close the dialog and reload current data for another review. This UI safeguard complements the server's authorization and version checks.
+
 ## Money and totals
 
 All currency is IDR without fractional rupiah; quantity is an integer. Integer arithmetic avoids binary floating-point rounding. Bounds keep multiplication/sums within JavaScript safe integers and SQLite integer limits. Browser totals are previews; the server computes stored request totals from validated item quantity/price, while SQLite generates each line total. Clients cannot set their identity, status, total or audit data.
