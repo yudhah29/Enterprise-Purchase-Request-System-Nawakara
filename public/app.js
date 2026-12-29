@@ -8,6 +8,7 @@ const icons = {
     '<path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z"/><path d="m8 12 3 3 5-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M4 12h15m-5-5 5 5-5 5"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   back: '<path d="M20 12H5m5-5-5 5 5 5"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   logout: '<path d="M10 4H4v16h6m4-13 5 5-5 5m-6-5h11"/>',
@@ -416,7 +417,7 @@ function renderTable() {
         ) => `<tr><td><div class="request-number">${esc(r.number)}</div><div class="purpose-cell" title="${esc(r.purpose)}">${esc(r.purpose)}</div></td>
       <td data-label="Pemohon"><div class="requester"><span class="avatar">${esc(initials(r.requester_name))}</span><div>${esc(r.requester_name)}<small>${r.item_count} barang</small></div></div></td>
       <td class="muted" data-label="Tanggal">${date(r.request_date)}</td><td class="num amount" data-label="Total pengajuan">${money(r.total_rupiah)}</td><td data-label="Status">${badge(r.status)}</td>
-      <td data-label="Aksi"><div class="row-actions"><button class="btn sm" data-detail="${r.id}" aria-label="Lihat detail ${esc(r.number)}">Detail ${icon("arrow")}</button>${user.role === "MANAGER" && r.status === "SUBMITTED" && r.requester_id !== user.id ? `<button class="btn sm primary" data-row-action="approve" data-id="${r.id}" aria-label="Setujui ${esc(r.number)}">${icon("check")} Setujui</button><button class="btn sm danger" data-row-action="reject" data-id="${r.id}" aria-label="Tolak ${esc(r.number)}">${icon("close")} Tolak</button>` : ""}</div></td></tr>`,
+      <td data-label="Aksi"><div class="row-actions"><button class="btn sm" data-detail="${r.id}" aria-label="Lihat detail ${esc(r.number)}">${icon("eye")} Detail</button>${user.role === "MANAGER" && r.status === "SUBMITTED" && r.requester_id !== user.id ? `<button class="btn sm primary" data-row-action="approve" data-id="${r.id}" aria-label="Setujui ${esc(r.number)}">${icon("check")} Setujui</button><button class="btn sm danger" data-row-action="reject" data-id="${r.id}" aria-label="Tolak ${esc(r.number)}">${icon("close")} Tolak</button>` : ""}</div></td></tr>`,
       )
       .join("")}
     </tbody></table></div><div class="table-footer"><span>Menampilkan ${rows.length} dari ${requests.length} pengajuan</span><span>Terbaru terlebih dahulu · Maks. 200 pengajuan</span></div>`
