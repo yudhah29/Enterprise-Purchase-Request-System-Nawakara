@@ -76,6 +76,8 @@ const app = document.querySelector("#app");
 const dialog = document.querySelector("#editor");
 const confirmation = document.querySelector("#confirmation");
 let editorSnapshot = "";
+let itemSequence = 0;
+const MAX_MONEY = 1_000_000_000_000;
 let user,
   requests = [],
   current = null,
@@ -127,6 +129,12 @@ function toast(message, error = false) {
 const brand = () =>
   `<div class="brand"><span class="brand-icon">${icon("logo")}</span>procura<span class="muted">.</span></div>`;
 
+function focusField(element) {
+  if (!element?.isConnected || !element.getClientRects().length) return;
+  element.focus();
+  element.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 // All sensitive actions share one modal. Nothing is changed before explicit confirmation.
 function confirmAction({
   title,
@@ -136,8 +144,10 @@ function confirmAction({
   request = null,
   comment = null,
   onConfirm,
+  returnFocus = null,
 }) {
   if (confirmation.open) return Promise.resolve(null);
+  const trigger = document.activeElement;
   confirmation.innerHTML = `<form id="confirmation-form">
     <div class="confirmation-body"><span class="confirmation-icon ${danger ? "danger" : ""}">${icon(danger ? "close" : "shield")}</span>
       <h2 id="confirmation-title">${esc(title)}</h2><p id="confirmation-description">${esc(description)}</p>
@@ -154,6 +164,7 @@ function confirmAction({
     confirmation.addEventListener(
       "close",
       () => {
+        focusField(returnFocus ? returnFocus(outcome !== null) : trigger);
         if (failure) reject(failure);
         else resolve(outcome);
       },
@@ -165,8 +176,12 @@ function confirmAction({
     document.querySelector("#confirmation-cancel").onclick = () =>
       confirmation.close();
     const commentInput = document.querySelector("#confirmation-comment");
-    commentInput?.addEventListener("input", () =>
-      commentInput.setCustomValidity(""),
+    commentInput?.addEventListener("input", () => {
+      commentInput.setCustomValidity("");
+      commentInput.setAttribute("aria-invalid", "false");
+    });
+    commentInput?.addEventListener("invalid", () =>
+      commentInput.setAttribute("aria-invalid", "true"),
     );
     document.querySelector("#confirmation-form").onsubmit = async (event) => {
       event.preventDefault();
@@ -174,6 +189,8 @@ function confirmAction({
       const value = commentInput?.value.trim() ?? "";
       if (comment?.required && !value) {
         commentInput.setCustomValidity("Alasan penolakan wajib diisi.");
+        commentInput.setAttribute("aria-invalid", "true");
+        focusField(commentInput);
         commentInput.reportValidity();
         return;
       }
@@ -214,6 +231,7 @@ function confirmAction({
       }
     };
     confirmation.showModal();
+    if (comment?.required) focusField(commentInput);
   });
 }
 
@@ -251,6 +269,7 @@ function renderLogin() {
       form.querySelector("[type=submit]").focus();
     }),
   );
+  focusField(document.querySelector("#login-form").elements.email);
 }
 
 async function login(event) {
@@ -563,14 +582,16 @@ dialog.addEventListener("cancel", (event) => {
 function openEditor(request = null) {
   editing = request;
   const items = request?.items ?? [
-    { name: "", quantity: 1, unit_price_rupiah: "" },
+    { name: "", quantity: 1, unit_price_rupiah: 0 },
   ];
-  dialog.innerHTML = `<form id="request-form"><div class="modal-head"><div><h2 id="editor-title">${request ? "Edit draft pengajuan" : "Buat pengajuan baru"}</h2><p>Mulai dari kebutuhan tim. Simpan sebagai draft terlebih dahulu.</p></div><button class="btn quiet" type="button" id="close-editor" aria-label="Tutup form">${icon("close")}</button></div>
+  dialog.innerHTML = `<form id="request-form" novalidate><div class="modal-head"><div><h2 id="editor-title">${request ? "Edit draft pengajuan" : "Buat pengajuan baru"}</h2><p>Mulai dari kebutuhan tim. Simpan sebagai draft terlebih dahulu.</p></div><button class="btn quiet" type="button" id="close-editor" aria-label="Tutup form">${icon("close")}</button></div>
     <div class="modal-body"><div id="editor-error" class="form-error" role="alert" hidden></div><div class="form-grid">
-      <label class="field">Keperluan pembelian<input name="purpose" required maxlength="500" placeholder="Contoh: Perlengkapan kerja tim Engineering" value="${esc(request?.purpose ?? "")}"></label>
-      <label class="field">Tanggal request<input name="request_date" type="date" required value="${request?.request_date ?? today()}"></label></div>
-      <div class="items-label">Daftar barang <small>· Harga dalam rupiah penuh</small></div><div class="table-scroll"><table class="editor-table"><thead><tr><th>Nama barang</th><th>Jumlah</th><th>Harga satuan</th><th class="num">Subtotal</th><th></th></tr></thead><tbody id="item-rows">${items.map(itemRow).join("")}</tbody></table></div>
-      <button class="btn quiet sm add-item" type="button" id="add-item">${icon("plus")} Tambah barang</button><div class="editor-total"><span>Estimasi total <small>· Diverifikasi server saat disimpan</small></span><strong id="editor-total">Rp0</strong></div>
+      <label class="field">Keperluan pembelian<input name="purpose" aria-label="Keperluan pembelian" required maxlength="500" aria-describedby="purpose-error" placeholder="Contoh: Perlengkapan kerja tim Engineering" value="${esc(request?.purpose ?? "")}"><small id="purpose-error" class="input-error" hidden></small></label>
+      <label class="field">Tanggal request<input name="request_date" aria-label="Tanggal request" type="date" required aria-describedby="date-error" value="${request?.request_date ?? today()}"><small id="date-error" class="input-error" hidden></small></label></div>
+      <div class="items-label">Daftar barang <small>· Harga dalam rupiah penuh · <span id="item-count" aria-live="polite"></span></small></div><div class="table-scroll"><table class="editor-table"><thead><tr><th>Nama barang</th><th>Jumlah</th><th>Harga satuan</th><th class="num">Subtotal</th><th></th></tr></thead><tbody id="item-rows">${items.map(itemRow).join("")}</tbody></table></div>
+      <p id="empty-items-note" class="empty-items-note" hidden>Belum ada barang. Draft boleh disimpan kosong; tambahkan minimal satu barang sebelum submit.</p>
+      <button class="btn quiet sm add-item" type="button" id="add-item">${icon("plus")} Tambah barang</button><div class="editor-total"><span>Estimasi total <small>· Diverifikasi server saat disimpan</small></span><strong id="editor-total" aria-live="polite" aria-atomic="true">Rp0</strong></div>
+      <div id="editor-limit-error" class="form-error" role="alert" tabindex="-1" hidden>Total request maksimal Rp1 triliun.</div>
     </div><div class="modal-foot"><small>Draft boleh disimpan tanpa barang. Minimal satu barang diperlukan untuk submit.</small><div class="action-buttons"><button class="btn" type="button" id="cancel-editor">Batal</button><button class="btn primary" type="submit">Simpan draft ${icon("arrow")}</button></div></div></form>`;
   document
     .querySelector("#close-editor")
@@ -585,19 +606,27 @@ function openEditor(request = null) {
       .querySelector("#item-rows")
       .insertAdjacentHTML(
         "beforeend",
-        itemRow({ name: "", quantity: 1, unit_price_rupiah: "" }),
+        itemRow({ name: "", quantity: 1, unit_price_rupiah: 0 }),
       );
     updateEditorTotal();
+    const name = document.querySelector("#item-rows tr:last-child .item-name");
+    validateField(name, true);
+    focusField(name);
   });
   document.querySelector("#item-rows").addEventListener("click", async (e) => {
     const button = e.target.closest("[data-remove]");
     if (button) {
       const row = button.closest("tr");
+      const nextField =
+        row.nextElementSibling?.querySelector(".item-name") ??
+        row.previousElementSibling?.querySelector(".item-name") ??
+        document.querySelector("#add-item");
       await confirmAction({
         title: "Hapus barang dari draft?",
         description: `Barang ${row.querySelector(".item-name").value.trim() || "ini"} akan dihapus dari form. Perubahan berlaku setelah draft disimpan.`,
         confirmLabel: "Ya, hapus barang",
         danger: true,
+        returnFocus: (confirmed) => (confirmed ? nextField : button),
         onConfirm: () => {
           row.remove();
           updateEditorTotal();
@@ -605,36 +634,145 @@ function openEditor(request = null) {
       });
     }
   });
-  document
-    .querySelector("#item-rows")
-    .addEventListener("input", updateEditorTotal);
-  document.querySelector("#request-form").addEventListener("submit", saveDraft);
+  const form = document.querySelector("#request-form");
+  form.addEventListener("input", (event) => {
+    if (!event.target.matches("input")) return;
+    validateField(event.target, true);
+    form
+      .querySelectorAll(".item-qty, .item-price")
+      .forEach((input) => validateField(input));
+    document.querySelector("#editor-error").hidden = true;
+    updateEditorTotal();
+  });
+  form.addEventListener("focusout", (event) => {
+    if (event.target.matches("input")) validateField(event.target, true);
+  });
+  form.addEventListener("keydown", (event) => {
+    if (
+      event.key !== "Enter" ||
+      event.isComposing ||
+      !event.target.matches(".editor-table input")
+    )
+      return;
+    event.preventDefault();
+    if (!validateField(event.target, true)) return focusField(event.target);
+    const inputs = [...form.querySelectorAll(".editor-table input")];
+    focusField(
+      inputs[inputs.indexOf(event.target) + 1] ??
+        document.querySelector("#add-item"),
+    );
+  });
+  form.addEventListener("submit", saveDraft);
   updateEditorTotal();
   editorSnapshot = JSON.stringify(
     draftPayload(document.querySelector("#request-form")),
   );
   dialog.showModal();
+  focusField(form.elements.purpose);
 }
 function itemRow(item) {
-  return `<tr><td><input class="item-name" aria-label="Nama barang" placeholder="Nama barang" value="${esc(item.name)}" maxlength="150" required></td><td><input class="item-qty" aria-label="Jumlah barang" type="number" min="1" max="1000000" step="1" value="${item.quantity}" required></td><td><input class="item-price" aria-label="Harga satuan rupiah" type="number" min="1" max="1000000000000" step="1" value="${item.unit_price_rupiah}" placeholder="0" required></td><td class="num item-subtotal"></td><td><button class="remove-item" type="button" data-remove aria-label="Hapus barang">${icon("close")}</button></td></tr>`;
+  const key = ++itemSequence;
+  return `<tr><td><input class="item-name" aria-label="Nama barang" aria-describedby="name-error-${key}" placeholder="Nama barang" value="${esc(item.name)}" maxlength="150" required><small id="name-error-${key}" class="input-error" hidden></small></td><td><input class="item-qty" aria-label="Jumlah barang" aria-describedby="qty-error-${key}" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${item.quantity}" required><small id="qty-error-${key}" class="input-error" hidden></small></td><td><input class="item-price" aria-label="Harga satuan rupiah" aria-describedby="price-error-${key}" type="number" inputmode="numeric" min="0" max="1000000000000" step="1" value="${item.unit_price_rupiah}" placeholder="0" required><small id="price-error-${key}" class="input-error" hidden></small></td><td class="num item-subtotal"></td><td><button class="remove-item" type="button" data-remove aria-label="Hapus barang">${icon("close")}</button></td></tr>`;
 }
+
+const numberValue = (input) =>
+  input.value.trim() === "" || input.validity.badInput
+    ? NaN
+    : Number(input.value);
+
+function validateField(input, show = false) {
+  input.setCustomValidity("");
+  let message = "";
+  if (
+    (input.name === "purpose" || input.matches(".item-name")) &&
+    !input.value.trim()
+  )
+    message =
+      input.name === "purpose"
+        ? "Keperluan wajib diisi."
+        : "Nama barang wajib diisi.";
+  else if (
+    input.name === "request_date" &&
+    (!input.value || !input.validity.valid)
+  )
+    message = "Pilih tanggal request yang valid.";
+  else if (input.matches(".item-qty")) {
+    const quantity = numberValue(input);
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1_000_000)
+      message = "Jumlah harus bilangan bulat 1–1.000.000.";
+  } else if (input.matches(".item-price")) {
+    const price = numberValue(input);
+    const quantity = numberValue(
+      input.closest("tr").querySelector(".item-qty"),
+    );
+    if (!Number.isSafeInteger(price) || price < 0 || price > MAX_MONEY)
+      message = "Harga harus rupiah penuh antara 0 dan 1 triliun.";
+    else if (
+      Number.isSafeInteger(quantity) &&
+      quantity > 0 &&
+      quantity * price > MAX_MONEY
+    )
+      message = "Subtotal barang maksimal Rp1 triliun.";
+  }
+  if (!message && !input.validity.valid)
+    message = "Periksa nilai pada field ini.";
+  input.setCustomValidity(message);
+  if (show) input.dataset.touched = "true";
+  const visible = input.dataset.touched === "true";
+  input.setAttribute("aria-invalid", String(visible && !!message));
+  input.classList.toggle("invalid", visible && !!message);
+  const hint = document.getElementById(input.getAttribute("aria-describedby"));
+  if (hint) {
+    hint.textContent = message;
+    hint.hidden = !visible || !message;
+  }
+  return !message;
+}
+
 function updateEditorTotal() {
   let total = 0;
-  document.querySelectorAll("#item-rows tr").forEach((row) => {
-    const subtotal =
-      Number(row.querySelector(".item-qty").value) *
-      Number(row.querySelector(".item-price").value);
-    row.querySelector(".item-subtotal").textContent = money(subtotal);
-    total += subtotal;
+  const rows = document.querySelectorAll("#item-rows tr");
+  rows.forEach((row) => {
+    const quantity = numberValue(row.querySelector(".item-qty"));
+    const price = numberValue(row.querySelector(".item-price"));
+    const subtotal = quantity * price;
+    const valid =
+      row.querySelector(".item-name").value.trim() &&
+      Number.isSafeInteger(quantity) &&
+      quantity >= 1 &&
+      quantity <= 1_000_000 &&
+      Number.isSafeInteger(price) &&
+      price >= 0 &&
+      price <= MAX_MONEY &&
+      subtotal <= MAX_MONEY;
+    row.querySelector(".item-subtotal").textContent = valid
+      ? money(subtotal)
+      : "—";
+    if (valid) total += subtotal;
   });
   document.querySelector("#editor-total").textContent = money(total);
+  document.querySelector("#editor-limit-error").hidden = total <= MAX_MONEY;
+  document.querySelector("#empty-items-note").hidden = rows.length > 0;
+  document.querySelector("#item-count").textContent =
+    `${rows.length} / 100 barang`;
+  document.querySelector("#add-item").disabled = rows.length >= 100;
+  return total;
 }
 async function saveDraft(event) {
   event.preventDefault();
-  const form = event.currentTarget,
-    button = form.querySelector("[type=submit]");
+  const form = event.currentTarget;
+  const fields = [...form.querySelectorAll("input")];
+  fields.forEach((input) => validateField(input, true));
+  const total = updateEditorTotal();
+  const firstInvalid = fields.find((input) => !input.validity.valid);
+  if (firstInvalid || total > MAX_MONEY) {
+    const error = document.querySelector("#editor-error");
+    error.textContent = "Draft belum disimpan. Periksa field yang ditandai.";
+    error.hidden = false;
+    focusField(firstInvalid ?? document.querySelector("#editor-limit-error"));
+    return;
+  }
   const payload = draftPayload(form);
-  button.disabled = true;
   const errorBox = document.querySelector("#editor-error");
   errorBox.hidden = true;
   try {
@@ -668,8 +806,6 @@ async function saveDraft(event) {
     errorBox.textContent = error.message;
     errorBox.hidden = false;
     errorBox.scrollIntoView({ block: "nearest" });
-  } finally {
-    button.disabled = false;
   }
 }
 

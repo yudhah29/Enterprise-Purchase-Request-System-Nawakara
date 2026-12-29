@@ -16,6 +16,38 @@
   gap: 7px;
   min-width: 185px;
 }
+
+input.invalid,
+textarea[aria-invalid="true"] {
+  border-color: #b85b50;
+  background: #fff8f6;
+}
+input.invalid:focus,
+textarea[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px #b85b501a;
+}
+.input-error {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: #aa4e43;
+  margin-top: 5px;
+  max-width: 230px;
+  overflow-wrap: anywhere;
+}
+.empty-items-note {
+  padding: 18px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.editor-table td {
+  vertical-align: top;
+}
+.editor-table td.item-subtotal {
+  padding-top: 23px;
+}
 .row-actions .btn svg {
   width: 14px;
   height: 14px;

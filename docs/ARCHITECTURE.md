@@ -23,7 +23,7 @@ erDiagram
   purchase_requests ||--|{ approval_history : records
 ```
 
-`migrations/001_initial.sql` is the authoritative schema. It uses strict tables, foreign keys, unique request numbers, checks for roles/status/amount ranges, indexed relationships and an immutable history table. `schema_migrations` records applied SQL files; each migration is transactional.
+The ordered SQL files in `migrations/` define the authoritative schema. `001_initial.sql` creates strict tables, foreign keys, unique request numbers, checks for roles/status/amount ranges, indexed relationships and an immutable history table. `002_allow_zero_price.sql` allows zero prices to match the reference simulator, preserving existing items and their identifiers. `schema_migrations` records applied SQL files; each migration is transactional.
 
 ## Workflow and transaction boundary
 
@@ -47,6 +47,10 @@ Audit failure is tested using a temporary database trigger that aborts history i
 ## Confirmation UX
 
 The table exposes approve/reject only to managers for another user's Submitted request. Both table and detail actions share one accessible native dialog with a request summary and a required rejection reason. The same confirmation helper covers save, submit, logout, removing draft items and discarding unsaved changes. Opening or canceling a modal sends no mutation. Escape cancels before processing; while a mutation is pending, cancellation and repeated submission are disabled. Recoverable errors stay in the dialog with the comment intact; stale decisions close the dialog and reload current data for another review. This UI safeguard complements the server's authorization and version checks.
+
+## Input interactions
+
+The editor focuses purpose when opened and the new item's name when adding a row, using quantity 1 and price 0 as defaults. Inline validation and live previews update existing DOM nodes so typing does not lose focus. Invalid lines show a dash, while valid rows contribute to the preview total. Enter navigates item fields without submitting the form; invalid fields retain focus. Save focuses the first invalid field before opening confirmation. After item deletion, focus moves to a neighboring row or the add button; a canceled dialog restores the initiating control. Rejection dialogs focus their mandatory reason. Empty drafts show an explicit hint. These behaviors are exercised through browser keyboard/focus checks.
 
 ## Money and totals
 
@@ -74,7 +78,7 @@ The API checks authorization on each read and write, enforces a 100 KB JSON limi
 - **One approval stage.** Any manager may decide another user's submitted request. Department, spending threshold and delegation policies are outside this assessment.
 - **No resubmission.** Approved/Rejected are terminal; a new request is required after rejection. Records are not deleted.
 - **Draft without items is allowed.** This supports saving work in progress; submit rejects it.
-- **Positive whole quantities/prices only.** Free items, fractions and negative adjustments are not modeled.
+- **Positive whole quantities; nonnegative whole prices.** Free items are allowed as in the assessment simulator; fractions and negative adjustments are not modeled.
 - **Request date is user-selected.** Valid calendar dates may be past or future; audit timestamps come from the server in UTC.
 - **Random request identifiers.** Readable year-prefixed random numbers avoid sequence race management; a unique constraint prevents duplicates. Numbers are identifiers, not an accounting sequence.
 - **Bounded list.** Returns latest 200 authorized requests; client search/filter covers those records. Pagination and server-side search are future work.

@@ -60,13 +60,13 @@ export function validateDraft(input) {
       );
     if (
       !Number.isSafeInteger(item.unit_price_rupiah) ||
-      item.unit_price_rupiah < 1 ||
+      item.unit_price_rupiah < 0 ||
       item.unit_price_rupiah > MAX_MONEY
     )
       fail(
         422,
         "VALIDATION_ERROR",
-        "Harga harus bilangan bulat rupiah positif, maksimal 1 triliun.",
+        "Harga harus bilangan bulat rupiah antara 0 dan 1 triliun.",
       );
     const line = item.quantity * item.unit_price_rupiah;
     total += line;

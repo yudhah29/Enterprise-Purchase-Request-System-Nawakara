@@ -100,7 +100,7 @@ Constraints:
 - `items`: array of 0–100 items; at least 1 at submit time.
 - `name`: nonblank, max 150 characters.
 - `quantity`: integer 1–1,000,000.
-- `unit_price_rupiah`: integer 1–1,000,000,000,000.
+- `unit_price_rupiah`: integer 0–1,000,000,000,000. Zero-priced items are allowed, matching the reference simulator.
 - Grand total and every line total must be ≤ 1,000,000,000,000.
 - Client-supplied totals, status, requester, number, history, and creation timestamps are ignored.
 

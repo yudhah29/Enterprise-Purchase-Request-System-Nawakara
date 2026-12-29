@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../src/database.js";
@@ -115,7 +116,7 @@ test("invalid quantities, prices, dates and overflow are rejected without writes
     ...[0, -1, 1.5, "2", 1000001].map((quantity) =>
       draft({ items: [{ name: "Bad", quantity, unit_price_rupiah: 100 }] }),
     ),
-    ...[0, -1, 0.1, "100"].map((unit_price_rupiah) =>
+    ...[-1, 0.1, "100"].map((unit_price_rupiah) =>
       draft({ items: [{ name: "Bad", quantity: 1, unit_price_rupiah }] }),
     ),
     draft({ items: [{ name: "", quantity: 1, unit_price_rupiah: 100 }] }),
@@ -142,6 +143,36 @@ test("invalid quantities, prices, dates and overflow are rejected without writes
     db.prepare("SELECT count(*) AS n FROM purchase_requests").get().n,
     0,
   );
+});
+
+test("zero-priced items can be created, submitted and approved, matching the reference", async (t) => {
+  const { client } = await fixture(t);
+  const employee = await client("employee@test.local");
+  const manager = await client("manager@test.local");
+  const created = await employee(
+    "POST",
+    "/requests",
+    draft({
+      items: [{ name: "Perangkat hibah", quantity: 2, unit_price_rupiah: 0 }],
+    }),
+  );
+  assert.equal(created.status, 201);
+  assert.equal(created.data.total_rupiah, 0);
+  assert.equal(created.data.items[0].line_total_rupiah, 0);
+  const submitted = await employee(
+    "POST",
+    `/requests/${created.data.id}/submit`,
+    { version: 1 },
+  );
+  assert.equal(submitted.status, 200);
+  const approved = await manager(
+    "POST",
+    `/requests/${created.data.id}/approve`,
+    { version: 2 },
+  );
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.status, "APPROVED");
+  assert.equal(approved.data.total_rupiah, 0);
 });
 
 test("employee cannot approve and a manager cannot approve their own request", async (t) => {
@@ -454,10 +485,74 @@ test("migrations are repeatable and file database survives reopening", () => {
     assert.equal(db.prepare("SELECT name FROM users").get().name, "Persisted");
     assert.equal(
       db.prepare("SELECT count(*) AS n FROM schema_migrations").get().n,
-      1,
+      2,
     );
     db.close();
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("zero-price migration preserves existing items, indexes, relationships and history", () => {
+  const directory = mkdtempSync(join(tmpdir(), "procura-upgrade-"));
+  let db;
+  try {
+    const path = join(directory, "upgrade.sqlite");
+    db = new DatabaseSync(path);
+    db.exec(
+      `PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations (name TEXT PRIMARY KEY) STRICT;`,
+    );
+    db.exec(
+      readFileSync(
+        new URL("../migrations/001_initial.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    db.prepare("INSERT INTO schema_migrations (name) VALUES (?)").run(
+      "001_initial.sql",
+    );
+    db.prepare(
+      "INSERT INTO users (id, name, email, password_hash, role) VALUES (1, ?, ?, ?, ?)",
+    ).run("Existing", "existing@test.local", hash, "EMPLOYEE");
+    db.exec(`INSERT INTO purchase_requests (id, number, requester_id, request_date, purpose, total_rupiah, created_at, updated_at)
+      VALUES (1, 'PR-EXISTING', 1, '2026-12-29', 'Existing data', 200, '2026-12-29T00:00:00Z', '2026-12-29T00:00:00Z');
+      INSERT INTO request_items (id, request_id, name, quantity, unit_price_rupiah) VALUES (7, 1, 'Existing item', 2, 100);
+      INSERT INTO approval_history (id, request_id, actor_id, action, occurred_at) VALUES (4, 1, 1, 'CREATED', '2026-12-29T00:00:00Z');`);
+    db.close();
+    db = openDatabase(path);
+    const item = db.prepare("SELECT * FROM request_items WHERE id = 7").get();
+    assert.equal(item.name, "Existing item");
+    assert.equal(item.line_total_rupiah, 200);
+    assert.equal(
+      db.prepare("SELECT count(*) AS n FROM approval_history").get().n,
+      1,
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.ok(
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_items_request'",
+        )
+        .get(),
+    );
+    db.exec(
+      "INSERT INTO request_items (request_id, name, quantity, unit_price_rupiah) VALUES (1, 'Free item', 1, 0)",
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT line_total_rupiah FROM request_items WHERE name = 'Free item'",
+        )
+        .get().line_total_rupiah,
+      0,
+    );
+    assert.throws(() =>
+      db.exec(
+        "INSERT INTO request_items (request_id, name, quantity, unit_price_rupiah) VALUES (1, 'Invalid item', 1, -1)",
+      ),
+    );
+  } finally {
+    db?.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

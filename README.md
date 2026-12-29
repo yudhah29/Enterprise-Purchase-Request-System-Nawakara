@@ -45,7 +45,8 @@ Password di atas adalah kredensial fixture untuk demo lokal. Password disimpan s
 - Modal konfirmasi wajib sebelum simpan draft, submit, approve/reject, logout, hapus barang, dan membuang perubahan form. Modal keputusan menampilkan ringkasan pengajuan; penolakan wajib beralasan. Batal/Escape tidak mengubah data, dan tombol dikunci selama proses berlangsung.
 - Satu pengajuan memiliki nomor unik, pemohon dari session, tanggal request, keperluan, status, versi, item, dan total.
 - Draft boleh kosong; submit memerlukan minimal satu barang. Maksimal 100 barang per request.
-- Jumlah dan harga adalah bilangan bulat positif. Seluruh nilai uang menggunakan **rupiah penuh**, tanpa pecahan. Total maksimal Rp1 triliun.
+- Jumlah adalah bilangan bulat positif; harga boleh **Rp0**, sesuai simulator assessment. Seluruh nilai uang menggunakan **rupiah penuh**, tanpa pecahan. Total maksimal Rp1 triliun.
+- Tambah barang langsung fokus ke nama barang baru (jumlah awal 1, harga awal Rp0). Enter berpindah dari nama ke jumlah, harga, lalu tombol tambah; field tidak valid tetap mendapat fokus. Validasi tampil di dekat field, subtotal invalid ditandai `—`, dan total diperbarui tanpa mengganggu input. Setelah hapus barang, fokus kembali ke baris terdekat atau tombol tambah jika kosong.
 - Subtotal dan grand total dihitung di server. Database juga menghasilkan subtotal dari quantity × unit price.
 - Karyawan hanya melihat request miliknya. Manajer dapat melihat seluruh request, tetapi hanya pemilik yang bisa edit/submit draft.
 - Manajer hanya bisa menyetujui/menolak request **Submitted milik orang lain**, termasuk ketika manajer sendiri menjadi pemohon.
@@ -60,7 +61,7 @@ npm test
 npm run check
 ```
 
-**16 automated tests** menggunakan server HTTP asli, session asli, dan SQLite terisolasi. Mencakup happy path, otorisasi, validasi angka/tanggal, manipulasi total, draft kosong, editing, status final, stale version, dua keputusan bersamaan, rollback status dan item ketika audit gagal, CSRF, session expiry/logout, rate limiting, audit immutable, dan migration/persistensi.
+**18 automated tests** menggunakan server HTTP asli, session asli, dan SQLite terisolasi. Mencakup happy path, otorisasi, validasi angka/tanggal, manipulasi total, draft kosong, editing, status final, stale version, dua keputusan bersamaan, rollback status dan item ketika audit gagal, CSRF, session expiry/logout, rate limiting, audit immutable, harga nol, serta migration/persistensi termasuk upgrade yang mempertahankan data lama.
 
 Untuk mengulang pemeriksaan browser dan menghasilkan screenshot:
 
@@ -69,7 +70,7 @@ npx playwright install chromium
 npm run screenshot
 ```
 
-Script menjalankan server sendiri pada port acak dengan database in-memory. Pemeriksaan browser mencakup login, membuat/edit draft, submit, approval dari tabel dan keputusan dari detail, pembatalan konfirmasi tanpa mutation, alasan penolakan kosong, kondisi API gagal/sedang memproses, logout, penghapusan barang, pembuangan perubahan, persistensi setelah reload, pencarian, filter, serta layout mobile. Data kerja lokal tidak diubah. Delapan screenshot ada di [docs/screenshots](docs/screenshots).
+Script menjalankan server sendiri pada port acak dengan database in-memory. Pemeriksaan browser mencakup login, membuat/edit draft, fokus input/keyboard Enter, validasi langsung dan fokus ke error, total saat mengetik, submit, approval dari tabel dan keputusan dari detail, pembatalan konfirmasi tanpa mutation, alasan penolakan kosong, kondisi API gagal/sedang memproses, logout, penghapusan barang, pembuangan perubahan, persistensi setelah reload, pencarian, filter, serta layout mobile. Data kerja lokal tidak diubah. Sembilan screenshot ada di [docs/screenshots](docs/screenshots).
 
 Node 22 dapat menampilkan peringatan bahwa `node:sqlite` masih eksperimental; peringatan tersebut tidak menghalangi aplikasi atau tes. File lock npm disertakan agar instalasi dapat direproduksi. GitHub Actions menjalankan tes dan syntax check pada Node 22 dan 24.
 
@@ -114,7 +115,7 @@ Demo ini ditujukan untuk penilaian lokal. Sebelum deployment, provision akun sun
 - [x] Database migration.
 - [x] Dokumentasi API.
 - [x] Screenshot aplikasi berjalan.
-- [x] Minimal 3 automated tests (tersedia 16).
+- [x] Minimal 3 automated tests (tersedia 18).
 - [x] Arsitektur, asumsi, keterbatasan, dan trade-off.
 - [ ] Push ke repository GitHub/GitLab yang bisa dibuka reviewer.
 - [ ] Balas email rekrutmen dengan URL repository sebelum **30 Desember 2026, 20.00 WIB**.

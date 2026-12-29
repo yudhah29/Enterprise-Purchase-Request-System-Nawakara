@@ -5,7 +5,7 @@ Gunakan dokumen ini untuk memahami dan memeriksa implementasi sebelum dikumpulka
 ## Mulai membaca dari mana?
 
 1. `src/server.js`: membuka database dan menjalankan server.
-2. `src/database.js` dan `migrations/001_initial.sql`: migration, tabel, constraint, transaksi.
+2. `src/database.js` dan folder `migrations/`: migration, tabel, constraint, transaksi. Migration kedua mengizinkan harga Rp0 sesuai contoh assessment tanpa menghapus data lama.
 3. `src/service.js`: aturan inti. Baca `validateDraft`, `create`, `update`, lalu `transition`.
 4. `src/app.js` dan `src/auth.js`: login, cookie, session, CSRF, HTTP status dan pemanggilan service.
 5. `public/app.js`: bagaimana form memanggil API dan membawa versi terbaru.

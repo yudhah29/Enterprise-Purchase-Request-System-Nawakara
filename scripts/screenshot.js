@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { openDatabase } from "../src/database.js";
 import { createApp } from "../src/app.js";
 import { seedDemo } from "./seed.js";
@@ -39,6 +39,13 @@ try {
   mkdirSync("docs/screenshots", { recursive: true });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByRole("heading", { name: "Masuk ke workspace" }).waitFor();
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "Email kerja" })
+      .evaluate((el) => el === document.activeElement),
+    true,
+    "Login focuses email",
+  );
   await shot("01-login");
   await page.getByRole("button", { name: "Karyawan", exact: true }).click();
   await page.getByRole("button", { name: "Masuk ke workspace" }).click();
@@ -53,6 +60,13 @@ try {
   await page
     .getByRole("button", { name: "Buat pengajuan", exact: true })
     .click();
+  assert.equal(
+    await page
+      .getByLabel("Keperluan pembelian", { exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true,
+    "Opening editor focuses purpose",
+  );
   await page
     .getByLabel("Keperluan pembelian", { exact: true })
     .fill("Browser smoke test: perlengkapan tim");
@@ -73,6 +87,75 @@ try {
     .waitFor();
   await cancel();
   await page.getByRole("button", { name: "Tambah barang" }).click();
+  const newName = page.getByLabel("Nama barang", { exact: true }).last();
+  const newQty = page.getByLabel("Jumlah barang", { exact: true }).last();
+  const newPrice = page
+    .getByLabel("Harga satuan rupiah", { exact: true })
+    .last();
+  assert.equal(
+    await newName.evaluate((el) => el === document.activeElement),
+    true,
+    "Adding item immediately focuses its name",
+  );
+  await shot("09-input-focus");
+  await page.keyboard.type("Barang uji fokus");
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await newQty.evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal(await newQty.inputValue(), "1");
+  await newQty.fill("0");
+  assert.equal(await newQty.getAttribute("aria-invalid"), "true");
+  assert.equal(
+    await page.locator("#item-rows tr:last-child .item-subtotal").textContent(),
+    "—",
+  );
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await newQty.evaluate((el) => el === document.activeElement),
+    true,
+    "Enter stays on invalid quantity",
+  );
+  await newQty.fill("1.5");
+  assert.equal(await newQty.getAttribute("aria-invalid"), "true");
+  await newQty.fill("2");
+  assert.equal(await newQty.getAttribute("aria-invalid"), "false");
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await newPrice.evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal(await newPrice.inputValue(), "0");
+  await newPrice.fill("-1");
+  assert.equal(await newPrice.getAttribute("aria-invalid"), "true");
+  await newPrice.fill("");
+  assert.equal(await newPrice.getAttribute("aria-invalid"), "true");
+  await newPrice.fill("0");
+  assert.equal(await newPrice.getAttribute("aria-invalid"), "false");
+  assert.ok(
+    (
+      await page
+        .locator("#item-rows tr:last-child .item-subtotal")
+        .textContent()
+    ).includes("0"),
+  );
+  await newPrice.fill("10");
+  assert.equal(
+    await newPrice.evaluate((el) => el === document.activeElement),
+    true,
+    "Live total updates preserve active input",
+  );
+  assert.ok(
+    (await page.locator("#editor-total").textContent()).includes("500.020"),
+  );
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await page
+      .locator("#add-item")
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
   await page
     .getByRole("button", { name: "Hapus barang", exact: true })
     .last()
@@ -82,12 +165,47 @@ try {
     .waitFor();
   await cancel();
   assert.equal(await page.locator("#item-rows tr").count(), 2);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Hapus barang", exact: true })
+      .last()
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
   await page
     .getByRole("button", { name: "Hapus barang", exact: true })
     .last()
     .click();
   await confirm("Ya, hapus barang");
   assert.equal(await page.locator("#item-rows tr").count(), 1);
+  await expect(
+    page.getByLabel("Nama barang", { exact: true }),
+    "Deleting item restores focus after the modal closes",
+  ).toBeFocused();
+  const beforeInvalid = mutations.length;
+  await page.getByLabel("Keperluan pembelian", { exact: true }).fill("   ");
+  await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
+  assert.equal(
+    await page
+      .getByLabel("Keperluan pembelian", { exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal(await popup.evaluate((el) => el.open), false);
+  assert.equal(mutations.length, beforeInvalid);
+  await page
+    .getByLabel("Keperluan pembelian", { exact: true })
+    .fill("Browser smoke test: perlengkapan tim");
+  await page.getByLabel("Jumlah barang", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
+  assert.equal(
+    await page
+      .getByLabel("Jumlah barang", { exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal(mutations.length, beforeInvalid);
+  await page.getByLabel("Jumlah barang", { exact: true }).fill("2");
   await shot("03-create-request");
 
   const originalCount = countRequests(),
@@ -102,6 +220,10 @@ try {
   );
   await cancel();
   assert.equal(countRequests(), originalCount);
+  await expect(
+    page.getByRole("button", { name: "Simpan draft", exact: true }),
+    "Cancel save restores focus after the modal closes",
+  ).toBeFocused();
   await page.getByRole("button", { name: "Simpan draft", exact: true }).click();
   await confirm("Ya, simpan draft");
   await page
@@ -258,6 +380,13 @@ try {
     .getByRole("row")
     .filter({ hasText: "Materi cetak untuk kegiatan operasional" });
   await sariRow.locator('[data-row-action="reject"]').click();
+  assert.equal(
+    await popup
+      .getByLabel("Alasan penolakan")
+      .evaluate((el) => el === document.activeElement),
+    true,
+    "Reject modal focuses mandatory reason",
+  );
   const beforeReject = mutations.length;
   await confirm("Ya, tolak");
   assert.equal(mutations.length, beforeReject);
@@ -314,6 +443,22 @@ try {
   await page
     .getByLabel("Keperluan pembelian", { exact: true })
     .fill("Unsaved draft");
+  await page.getByRole("button", { name: "Hapus barang", exact: true }).click();
+  await confirm("Ya, hapus barang");
+  assert.equal(await page.locator("#empty-items-note").isVisible(), true);
+  await expect(
+    page.locator("#add-item"),
+    "Last deletion focuses add item after the modal closes",
+  ).toBeFocused();
+  await page
+    .getByRole("button", { name: "Tambah barang", exact: true })
+    .click();
+  assert.equal(
+    await page
+      .getByLabel("Nama barang", { exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
   await page.locator("#close-editor").click();
   await confirm("Ya, buang perubahan");
   assert.equal(await page.locator("#editor").evaluate((el) => el.open), false);
@@ -333,7 +478,7 @@ try {
   await cancel();
   assert.deepEqual(errors, []);
   console.log(
-    "Browser checks passed: table actions, confirmation/cancel, required rejection reason, busy/error handling, draft/discard/logout, search/filter and mobile. Eight screenshots saved.",
+    "Browser checks passed: input focus/Enter/live validation, table actions, confirmation/cancel, required rejection reason, busy/error handling, draft/discard/logout, search/filter and mobile. Nine screenshots saved.",
   );
 } finally {
   await browser?.close();
