@@ -1,0 +1,25 @@
+{
+  "name": "nawakara-purchase-request",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Enterprise purchase request assessment: transactional workflow, audit trail and role-based approval.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/service.js && node --check public/app.js",
+    "seed": "node scripts/seed.js",
+    "screenshot": "node scripts/screenshot.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "helmet": "^8.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  }
+}
