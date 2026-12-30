@@ -1,0 +1,17 @@
+Subject: Re: Online Coding Challenge – Senior System Engineer / Fullstack Developer
+
+Hi Pak Damar and Bu Ratna,
+
+Thank you for the opportunity to complete the coding challenge.
+
+Please find my Enterprise Purchase Request System submission here:
+[INSERT_REPOSITORY_URL]
+
+The application uses Angular, Java Spring Boot, SQLite, and Liquibase. The repository includes the source code, README and setup instructions, database migrations, API documentation, screenshots of the running application, 24 automated Java tests, and an architecture overview with technical assumptions and known limitations.
+
+The setup instructions and demo credentials are provided in the README. Please let me know if you encounter any repository access issues.
+
+I look forward to discussing the implementation and technical decisions in the follow-up session.
+
+Best regards,
+Yudha Anggoro

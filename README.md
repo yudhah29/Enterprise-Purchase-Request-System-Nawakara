@@ -109,6 +109,7 @@ data/                       Database lokal dan backup (diabaikan Git)
 - [Dokumentasi API](docs/API.md)
 - [Arsitektur, diagram, asumsi dan keterbatasan](docs/ARCHITECTURE.md)
 - [Panduan technical walkthrough](docs/WALKTHROUGH.md)
+- [Checklist submission](docs/SUBMISSION.md) dan [teks balasan email](docs/EMAIL_REPLY.txt).
 
 ## Konfigurasi dan deployment
 
