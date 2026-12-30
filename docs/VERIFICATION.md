@@ -22,4 +22,4 @@ Pengujian browser pada implementasi yang sama sebelumnya juga lulus melalui `npm
 
 Repository mencakup konfigurasi GitHub Actions. Status workflow remote dapat diperiksa pada [tab Actions](https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara/actions); hasil lokal di atas tidak menyatakan bahwa CI remote sudah lulus. Pengujian ini memeriksa fungsi dan setup lokal, bukan kapasitas beban atau semua kombinasi browser/OS.
 
-Commit setelah `4acf688` pada persiapan submission hanya menambahkan checklist, teks email, dan laporan ini.
+Pembaruan persiapan submission menambahkan dokumen/URL repository serta memperbaiki sinkronisasi dan diagnostik browser checks untuk CI; source aplikasi yang diuji pada clone bersih tetap mengacu pada commit di atas.

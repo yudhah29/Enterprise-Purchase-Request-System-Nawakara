@@ -365,21 +365,26 @@ try {
   );
   await page.unroute(`**/api/requests/${requestId}/approve`);
 
-  // Delay the real mutation: Escape cannot bypass the busy state.
+  // Hold the response explicitly: CI speed must not decide whether the busy state is observed.
+  let releaseApproval;
+  const approvalGate = new Promise((resolve) => {
+    releaseApproval = resolve;
+  });
   await page.route(`**/api/requests/${requestId}/approve`, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await approvalGate;
     await route.continue();
   });
   const beforeConfirm = mutations.length;
-  await confirm("Ya, setujui");
-  await page.keyboard.press("Escape");
-  assert.equal(await popup.evaluate((el) => el.open), true);
-  assert.equal(
-    await popup
-      .getByRole("button", { name: "Batal", exact: true })
-      .isDisabled(),
-    true,
-  );
+  try {
+    await confirm("Ya, setujui");
+    await page.keyboard.press("Escape");
+    assert.equal(await popup.evaluate((el) => el.open), true);
+    await expect(
+      popup.getByRole("button", { name: "Batal", exact: true }),
+    ).toBeDisabled();
+  } finally {
+    releaseApproval();
+  }
   await page
     .getByText("Keputusan berhasil disimpan.", { exact: true })
     .waitFor();
@@ -515,6 +520,13 @@ try {
     "Browser checks passed: input focus/Enter/live validation, table actions, confirmation/cancel, required rejection reason, busy/error handling, draft/discard/logout, search/filter and mobile. Nine screenshots saved.",
   );
 } catch (error) {
+  if (process.env.GITHUB_ACTIONS) {
+    const detail = String(error.stack ?? error)
+      .replaceAll("%", "%25")
+      .replaceAll("\r", "%0D")
+      .replaceAll("\n", "%0A");
+    console.error(`::error title=Browser smoke check::${detail}`);
+  }
   const failedPage = browser?.contexts()[0]?.pages()[0];
   if (failedPage) {
     console.error("Page:", await failedPage.locator("body").innerText());
