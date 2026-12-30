@@ -1,121 +1,145 @@
 # Procura — Enterprise Purchase Request
 
-Aplikasi pengajuan pembelian untuk coding assessment Nawakara. Karyawan membuat dan mengajukan request; manajer meninjau lalu menyetujui atau menolak. Aturan bisnis, perhitungan nominal, otorisasi, dan audit trail diterapkan di server.
+Aplikasi assessment Nawakara menggunakan **Angular 21 + Spring Boot 3.5 + Java 17 + SQLite**. Karyawan membuat dan mengajukan permintaan pembelian; manajer menyetujui/menolak, dengan validasi server dan audit trail transaksional.
 
-![Dashboard aplikasi](docs/screenshots/02-dashboard.png)
+![Dashboard](docs/screenshots/02-dashboard.png)
 
-## Menjalankan dari komputer baru
+## Setup dari komputer baru
 
-Prasyarat: **Node.js 22.13+** dengan dukungan `node:sqlite` dan npm. Project tidak memerlukan Java, Docker, database server, atau environment secret untuk demo lokal. Dependensi hanya Express dan Helmet; SQLite menggunakan modul bawaan Node.
+Prasyarat: **Java/JDK 17+**, **Maven 3.6.3+**, **Node.js 22.13+**, dan npm. Tidak memerlukan database server atau Docker.
 
 ```sh
 git clone <URL-REPOSITORY-ANDA>
 cd nawakara-purchase-request
 npm ci
-npm run seed
+npm run install:frontend
+npm run build
 npm start
 ```
 
-Buka **http://127.0.0.1:3000**. Di Windows PowerShell, gunakan `npm.cmd` jika eksekusi `npm.ps1` diblokir oleh execution policy. Contoh: `npm.cmd ci` dan `npm.cmd start`.
+Buka **http://127.0.0.1:3000**. Angular production build disertakan dalam executable Spring Boot JAR; hanya satu server Java yang berjalan. Node dipakai untuk build frontend dan tooling pengujian, bukan backend aplikasi.
 
-Migration berjalan otomatis saat aplikasi atau seed dimulai. Database lokal dibuat di `data/purchase-request.sqlite` dan tidak masuk Git. Seed dapat diulang tanpa menambahkan ulang data contoh; seed tidak dijalankan otomatis oleh server dan ditolak pada `NODE_ENV=production`. Nama dan email pada demo adalah data fiktif, bukan akun karyawan sebenarnya.
+Di PowerShell, gunakan `npm.cmd` jika execution policy memblokir `npm.ps1`. Script npm mencari JDK dari `JAVA_HOME`, instalasi `Program Files/Java/jdk-17`, atau `Documents/jdk-17` di Windows tanpa mengubah Java global. Di Linux/macOS, atur `JAVA_HOME` atau pastikan `java -version` menunjukkan Java 17+. Maven harus tersedia pada PATH.
 
-| Peran         | Email demo          | Password demo  |
-| ------------- | ------------------- | -------------- |
-| Karyawan      | `yudha@example.com` | `Employee123!` |
-| Karyawan lain | `sari@example.com`  | `Employee123!` |
-| Manajer       | `ratna@example.com` | `Manager123!`  |
-| Manajer kedua | `damar@example.com` | `Manager123!`  |
+Database dibuat otomatis di **`data/purchase-request.sqlite`**. Liquibase menjalankan migration saat startup. Profil default **demo** menyediakan akun dan data contoh jika database belum berisi pengajuan. Menjalankan ulang aplikasi tidak menggandakan fixture atau mereset data.
 
-Password di atas adalah kredensial fixture untuk demo lokal. Password disimpan sebagai hash scrypt dengan salt acak di database.
+| Nama          | Email demo          | Password demo  | Peran    |
+| ------------- | ------------------- | -------------- | -------- |
+| Yudha Anggoro | `yudha@example.com` | `Employee123!` | Karyawan |
+| Sari Wijaya   | `sari@example.com`  | `Employee123!` | Karyawan |
+| Ratna Putri   | `ratna@example.com` | `Manager123!`  | Manajer  |
+| Damar Suryo   | `damar@example.com` | `Manager123!`  | Manajer  |
 
-## Mencoba workflow
+Data tersebut adalah fixture fiktif untuk demo. Database dan kredensial session tidak masuk Git. Password baru disimpan menggunakan BCrypt; hash scrypt dari versi Node sebelumnya tetap dapat diverifikasi agar akun lama tetap bisa masuk.
 
-1. Masuk sebagai Yudha. Dashboard menampilkan pengajuan miliknya dalam beberapa status.
-2. Klik **Buat pengajuan**, isi keperluan, tanggal, dan barang, lalu **Simpan draft**.
-3. Gunakan **Edit draft** jika perlu. Klik **Ajukan untuk persetujuan**.
-4. Keluar dan masuk sebagai Ratna. Buka **Perlu persetujuan**, lalu detail request tadi.
-5. Setujui atau tolak. Penolakan wajib memiliki alasan. Riwayat langsung mencatat pelaku, waktu WIB, tindakan, dan komentar.
-6. Pengajuan final tidak dapat diedit atau diputuskan kembali. Untuk kebutuhan baru setelah penolakan, buat request baru.
+## Development di dua terminal
 
-## Fitur dan aturan bisnis
+Terminal pertama, backend Spring Boot pada port 3000:
 
-- Buat, lihat daftar/detail, edit draft, submit, approve, reject, dan lihat audit trail.
-- Kolom **Aksi** menyediakan Detail serta Setujui/Tolak untuk manajer pada request Submitted milik orang lain. Keputusan juga tersedia di halaman detail.
-- Modal konfirmasi wajib sebelum simpan draft, submit, approve/reject, logout, hapus barang, dan membuang perubahan form. Modal keputusan menampilkan ringkasan pengajuan; penolakan wajib beralasan. Batal/Escape tidak mengubah data, dan tombol dikunci selama proses berlangsung.
-- Satu pengajuan memiliki nomor unik, pemohon dari session, tanggal request, keperluan, status, versi, item, dan total.
-- Draft boleh kosong; submit memerlukan minimal satu barang. Maksimal 100 barang per request.
-- Jumlah adalah bilangan bulat positif; harga boleh **Rp0**, sesuai simulator assessment. Seluruh nilai uang menggunakan **rupiah penuh**, tanpa pecahan. Total maksimal Rp1 triliun.
-- Tambah barang langsung fokus ke nama barang baru (jumlah awal 1, harga awal Rp0). Enter berpindah dari nama ke jumlah, harga, lalu tombol tambah; field tidak valid tetap mendapat fokus. Validasi tampil di dekat field, subtotal invalid ditandai `—`, dan total diperbarui tanpa mengganggu input. Setelah hapus barang, fokus kembali ke baris terdekat atau tombol tambah jika kosong.
-- Subtotal dan grand total dihitung di server. Database juga menghasilkan subtotal dari quantity × unit price.
-- Karyawan hanya melihat request miliknya. Manajer dapat melihat seluruh request, tetapi hanya pemilik yang bisa edit/submit draft.
-- Manajer hanya bisa menyetujui/menolak request **Submitted milik orang lain**, termasuk ketika manajer sendiri menjadi pemohon.
-- Setiap perubahan wajib menyertakan versi terbaru. Konflik versi, transisi salah, dan keputusan ganda menghasilkan HTTP 409.
-- Status, item, total, dan audit ditulis dalam transaksi. Gagal menulis history membatalkan perubahan. Audit tidak bisa diubah/dihapus melalui API atau perintah SQL biasa karena trigger database.
-- Password hash scrypt, session cookie HttpOnly/SameSite, masa berlaku 8 jam, CSRF token, pemeriksaan Origin, login rate limit, query terparameterisasi, dan security headers.
+```sh
+npm run backend
+```
 
-## Tes dan verifikasi
+Terminal kedua, Angular dev server pada port 4200:
+
+```sh
+npm run dev
+```
+
+Buka `http://127.0.0.1:4200`. Angular proxy meneruskan `/api` ke backend. Hentikan server JAR yang memakai port 3000 sebelum menjalankan backend development. Saat menjalankan main class melalui IDE, gunakan working directory root repository agar lokasi database konsisten. Script npm sudah memasang `DATABASE_PATH` absolut untuk kedua mode.
+
+## Workflow dan fitur
+
+1. Login sebagai Yudha, buat pengajuan, tambahkan barang, lalu simpan draft.
+2. Edit jika perlu, kemudian ajukan untuk persetujuan.
+3. Logout melalui modal konfirmasi, lalu login sebagai Ratna atau Damar.
+4. Buka antrean persetujuan. Gunakan tombol **Setujui/Tolak** pada kolom Aksi atau halaman detail.
+5. Periksa ringkasan di modal; penolakan wajib memiliki alasan. Riwayat mencatat pelaku, waktu, tindakan, dan komentar.
+
+Aturan utama:
+
+- Status **Draft → Submitted → Approved/Rejected**; status akhir tidak dapat diubah atau diajukan ulang.
+- Karyawan hanya melihat pengajuannya sendiri. Manajer melihat semua, tetapi tidak dapat memutuskan pengajuannya sendiri.
+- Edit/submit hanya oleh pemilik draft. Draft boleh kosong, submit membutuhkan minimal satu barang.
+- Jumlah merupakan bilangan bulat positif; harga rupiah penuh boleh nol. Maksimal 100 barang dan total Rp1 triliun.
+- Total selalu dihitung server. Total/identitas/status yang disisipkan client tidak dipercaya.
+- Setiap perubahan membawa versi terbaru; stale version menghasilkan HTTP 409.
+- Perubahan status, item dan audit dilakukan dalam transaksi database. Gagal menulis history membatalkan perubahan.
+- Reactive Forms menjaga validasi langsung dan preview total. Tambah barang langsung fokus ke nama; Enter berpindah antarfield; setelah hapus, fokus kembali ke baris terdekat/tombol tambah.
+- Modal konfirmasi melindungi simpan, submit, approve/reject, logout, hapus barang, serta pembuangan perubahan. Batal tidak mengubah data dan tombol dikunci selama pemrosesan.
+
+## Pengujian
 
 ```sh
 npm test
-npm run check
 ```
 
-**18 automated tests** menggunakan server HTTP asli, session asli, dan SQLite terisolasi. Mencakup happy path, otorisasi, validasi angka/tanggal, manipulasi total, draft kosong, editing, status final, stale version, dua keputusan bersamaan, rollback status dan item ketika audit gagal, CSRF, session expiry/logout, rate limiting, audit immutable, harga nol, serta migration/persistensi termasuk upgrade yang mempertahankan data lama.
+**24 tes Java/JUnit** menggunakan Spring Boot, Spring Security, MockMvc, dan SQLite asli pada file sementara. Mencakup E1–E6, validasi, hak akses, status final, dua manajer bersamaan, rollback status/item, CSRF/Origin, logout/expiry, rate limiting, audit immutable, migration, dan kompatibilitas hash password lama.
 
-Untuk mengulang pemeriksaan browser dan menghasilkan screenshot:
+Untuk pengujian browser dan screenshot aplikasi Angular yang dilayani Spring Boot:
 
 ```sh
 npx playwright install chromium
+npm run build
 npm run screenshot
 ```
 
-Script menjalankan server sendiri pada port acak dengan database in-memory. Pemeriksaan browser mencakup login, membuat/edit draft, fokus input/keyboard Enter, validasi langsung dan fokus ke error, total saat mengetik, submit, approval dari tabel dan keputusan dari detail, pembatalan konfirmasi tanpa mutation, alasan penolakan kosong, kondisi API gagal/sedang memproses, logout, penghapusan barang, pembuangan perubahan, persistensi setelah reload, pencarian, filter, serta layout mobile. Data kerja lokal tidak diubah. Sembilan screenshot ada di [docs/screenshots](docs/screenshots).
+Script menjalankan JAR pada port 3107 dan database sementara, lalu menguji login, form, fokus/Enter, live validation, konfirmasi/batal, keputusan tabel/detail, kegagalan API, status sesudah reload, pencarian/filter, serta mobile. Data kerja lokal tidak diubah. Sembilan screenshot tersedia di `docs/screenshots/`. Node dapat menampilkan peringatan eksperimental SQLite pada script inspeksi tes; runtime aplikasi menggunakan JDBC Java.
 
-Node 22 dapat menampilkan peringatan bahwa `node:sqlite` masih eksperimental; peringatan tersebut tidak menghalangi aplikasi atau tes. File lock npm disertakan agar instalasi dapat direproduksi. GitHub Actions menjalankan tes dan syntax check pada Node 22 dan 24.
-
-## Struktur dan dokumentasi
+## Struktur repository
 
 ```text
-public/                 HTML, CSS, browser JavaScript tanpa build step
-src/app.js              HTTP routes, middleware, session/CSRF enforcement
-src/service.js          Aturan bisnis, validasi, transaksi workflow
-src/auth.js             Password dan session helpers
-src/database.js         SQLite connection, transaction helper, migration runner
-src/server.js           Entry point dan graceful shutdown
-migrations/             Skema SQL berversi dan constraint database
-scripts/seed.js         Data demo yang bisa diulang
-scripts/screenshot.js   Browser smoke checks dan screenshot
-test/api.test.js        Automated HTTP + database integration tests
-docs/                   API, arsitektur, panduan diskusi, screenshot
+frontend/
+  src/app/                  Komponen Angular, Reactive Forms, API/confirmation services
+  src/styles.css            Tampilan dan responsive layout
+  proxy.conf.json           Proxy development ke Spring Boot
+backend/
+  src/main/java/.../
+    api/                    REST controller, DTO validation, consistent errors
+    auth/                   Actor, login/session, BCrypt + legacy compatibility
+    config/                 Security, SQLite, demo seed, JSON configuration
+    request/                Service aturan bisnis + @Transactional
+  src/main/resources/db/    Liquibase changelog dan SQL migrations
+  src/test/java/            JUnit integration tests
+scripts/                    Build/run helpers dan Playwright checks
+docs/                       API, arsitektur, walkthrough, screenshot
+data/                       Database lokal dan backup (diabaikan Git)
 ```
 
-- [Dokumentasi API dan contoh request](docs/API.md)
-- [Arsitektur, model data, asumsi, dan keterbatasan](docs/ARCHITECTURE.md)
-- [Panduan memahami implementasi untuk technical walkthrough](docs/WALKTHROUGH.md)
-- [Spesifikasi assessment](https://recruitment.nawakara.com/purchase-request-assessment-standalone.html)
+- [Dokumentasi API](docs/API.md)
+- [Arsitektur, diagram, asumsi dan keterbatasan](docs/ARCHITECTURE.md)
+- [Panduan technical walkthrough](docs/WALKTHROUGH.md)
 
-## Konfigurasi
+## Konfigurasi dan deployment
 
-| Variabel        | Default                          | Keterangan                                                    |
-| --------------- | -------------------------------- | ------------------------------------------------------------- |
-| `PORT`          | `3000`                           | Port HTTP                                                     |
-| `HOST`          | `127.0.0.1`                      | Bind lokal; gunakan `0.0.0.0` jika diperlukan dalam container |
-| `DATABASE_PATH` | `./data/purchase-request.sqlite` | Lokasi database relatif ke working directory                  |
-| `NODE_ENV`      | tidak diisi                      | `production` mengaktifkan cookie Secure dan melarang seed     |
+| Konfigurasi     | Default                          | Fungsi                     |
+| --------------- | -------------------------------- | -------------------------- |
+| `PORT`          | `3000`                           | Port Spring Boot           |
+| `HOST`          | `127.0.0.1`                      | Bind lokal                 |
+| `DATABASE_PATH` | `./data/purchase-request.sqlite` | Lokasi file database       |
+| `SEED_DEMO`     | `true` pada profil demo          | Mengaktifkan fixture lokal |
+| `SECURE_COOKIE` | `false` untuk demo HTTP          | Cookie Secure saat HTTPS   |
 
-Opsional: salin `.env.example` menjadi `.env`, lalu jalankan `node --env-file=.env src/server.js`. `npm start` menggunakan environment proses, tidak otomatis membaca `.env`. Seed dengan konfigurasi file: `node --env-file=.env scripts/seed.js`.
+Profil `production` menonaktifkan demo seeder dan mengaktifkan Secure cookie:
 
-Demo ini ditujukan untuk penilaian lokal. Sebelum deployment, provision akun sungguhan melalui mekanisme admin/identity provider, gunakan HTTPS, dan baca batasan deployment pada dokumen arsitektur.
+```sh
+java -jar backend/target/purchase-request.jar --spring.profiles.active=production
+```
+
+Production membutuhkan HTTPS, database terpisah dari fixture demo, provisioning akun sungguhan, volume persisten, backup dan pengaturan `ALLOWED_ORIGINS`. Aplikasi assessment belum menyediakan halaman administrasi akun. File `.env.example` hanya contoh; Java membaca environment proses atau argumen Spring Boot, tidak otomatis membaca `.env`.
+
+## Migrasi dari versi sebelumnya
+
+Versi Node disimpan pada tag Git `before-angular-spring-migration`. Runtime aktif kini Angular + Spring Boot. File SQLite lama tetap dipakai: Liquibase mengenali tabel yang sudah ada, menerapkan perubahan secara transaksional, dan mempertahankan request, barang, riwayat, pengguna serta hash password. Tabel `schema_migrations` lama dapat tetap ada sebagai catatan historis; migration baru dicatat di `DATABASECHANGELOG` dan `DATABASECHANGELOGLOCK`.
 
 ## Checklist submission
 
 - [x] Source code dengan Git repository lokal.
 - [x] README dan instruksi setup.
-- [x] Database migration.
+- [x] Schema/migration melalui Liquibase.
 - [x] Dokumentasi API.
 - [x] Screenshot aplikasi berjalan.
-- [x] Minimal 3 automated tests (tersedia 18).
-- [x] Arsitektur, asumsi, keterbatasan, dan trade-off.
-- [ ] Push ke repository GitHub/GitLab yang bisa dibuka reviewer.
-- [ ] Balas email rekrutmen dengan URL repository sebelum **30 Desember 2026, 20.00 WIB**.
+- [x] Minimal 3 automated tests; tersedia 24 tes Java dan browser smoke checks.
+- [x] Architecture overview, asumsi, keterbatasan dan rencana pengembangan.
+- [ ] Push repository ke GitHub/GitLab dan pastikan reviewer dapat mengaksesnya.
+- [ ] Balas email rekrutmen sebelum **30 Desember 2026, 20.00 WIB**.

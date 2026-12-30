@@ -1,0 +1,221 @@
+<dialog
+  #modal
+  id="editor"
+  aria-labelledby="editor-title"
+  (cancel)="close($event)"
+>
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <div class="modal-head">
+      <div>
+        <h2 id="editor-title">
+          {{ request ? "Edit draft pengajuan" : "Buat pengajuan baru" }}
+        </h2>
+        <p>Mulai dari kebutuhan tim. Simpan sebagai draft terlebih dahulu.</p>
+      </div>
+      <button
+        class="btn quiet"
+        type="button"
+        id="close-editor"
+        aria-label="Tutup form"
+        (click)="close()"
+      >
+        <app-icon name="close" />
+      </button>
+    </div>
+    <div class="modal-body">
+      <div id="editor-error" class="form-error" role="alert" [hidden]="!error">
+        {{ error }}
+      </div>
+      <div class="form-grid">
+        <label class="field"
+          >Keperluan pembelian<input
+            name="purpose"
+            aria-label="Keperluan pembelian"
+            formControlName="purpose"
+            maxlength="500"
+            [attr.aria-invalid]="
+              form.controls.purpose.touched && form.controls.purpose.invalid
+            "
+            aria-describedby="purpose-error"
+            placeholder="Contoh: Perlengkapan kerja tim Engineering"
+          /><small
+            id="purpose-error"
+            class="input-error"
+            [hidden]="
+              !form.controls.purpose.touched || form.controls.purpose.valid
+            "
+            >Keperluan wajib diisi, maksimal 500 karakter.</small
+          ></label
+        >
+        <label class="field"
+          >Tanggal request<input
+            name="request_date"
+            aria-label="Tanggal request"
+            type="date"
+            formControlName="request_date"
+            [attr.aria-invalid]="
+              form.controls.request_date.touched &&
+              form.controls.request_date.invalid
+            "
+          /><small
+            class="input-error"
+            [hidden]="
+              !form.controls.request_date.touched ||
+              form.controls.request_date.valid
+            "
+            >Pilih tanggal request yang valid.</small
+          ></label
+        >
+      </div>
+      <div class="items-label">
+        Daftar barang
+        <small
+          >· Harga dalam rupiah penuh ·
+          <span id="item-count" aria-live="polite"
+            >{{ items.length }} / 100 barang</span
+          ></small
+        >
+      </div>
+      <div class="table-scroll">
+        <table class="editor-table">
+          <thead>
+            <tr>
+              <th>Nama barang</th>
+              <th>Jumlah</th>
+              <th>Harga satuan</th>
+              <th class="num">Subtotal</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="item-rows" formArrayName="items">
+            @for (row of items.controls; track row; let i = $index) {
+              <tr [formGroupName]="i">
+                <td>
+                  <input
+                    class="item-name"
+                    aria-label="Nama barang"
+                    formControlName="name"
+                    (input)="touch(i, 'name')"
+                    maxlength="150"
+                    placeholder="Nama barang"
+                    [attr.aria-invalid]="bad(i, 'name')"
+                    [attr.aria-describedby]="'name-error-' + i"
+                    (keydown.enter)="next($event, i, 'name')"
+                  /><small
+                    [id]="'name-error-' + i"
+                    class="input-error"
+                    [hidden]="!bad(i, 'name')"
+                    >Nama barang wajib diisi.</small
+                  >
+                </td>
+                <td>
+                  <input
+                    class="item-qty"
+                    aria-label="Jumlah barang"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max="1000000"
+                    step="1"
+                    formControlName="quantity"
+                    (input)="touch(i, 'quantity')"
+                    [attr.aria-invalid]="bad(i, 'quantity')"
+                    [attr.aria-describedby]="'qty-error-' + i"
+                    (keydown.enter)="next($event, i, 'quantity')"
+                  /><small
+                    [id]="'qty-error-' + i"
+                    class="input-error"
+                    [hidden]="!bad(i, 'quantity')"
+                    >Jumlah harus bilangan bulat 1–1.000.000.</small
+                  >
+                </td>
+                <td>
+                  <input
+                    class="item-price"
+                    aria-label="Harga satuan rupiah"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    max="1000000000000"
+                    step="1"
+                    formControlName="unit_price_rupiah"
+                    (input)="touch(i, 'unit_price_rupiah')"
+                    [attr.aria-invalid]="bad(i, 'unit_price_rupiah')"
+                    [attr.aria-describedby]="'price-error-' + i"
+                    (keydown.enter)="next($event, i, 'unit_price_rupiah')"
+                  /><small
+                    [id]="'price-error-' + i"
+                    class="input-error"
+                    [hidden]="!bad(i, 'unit_price_rupiah')"
+                    >Harga harus rupiah penuh 0–1 triliun; subtotal maksimal Rp1
+                    triliun.</small
+                  >
+                </td>
+                <td class="num item-subtotal">
+                  {{ subtotal(i) === null ? "—" : money(subtotal(i)!) }}
+                </td>
+                <td>
+                  <button
+                    class="remove-item"
+                    type="button"
+                    aria-label="Hapus barang"
+                    (click)="remove(i)"
+                  >
+                    <app-icon name="close" />
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p
+        id="empty-items-note"
+        class="empty-items-note"
+        [hidden]="items.length > 0"
+      >
+        Belum ada barang. Draft boleh disimpan kosong; tambahkan minimal satu
+        barang sebelum submit.
+      </p>
+      <button
+        class="btn quiet sm add-item"
+        type="button"
+        id="add-item"
+        [disabled]="items.length >= 100"
+        (click)="add()"
+      >
+        <app-icon name="plus" /> Tambah barang
+      </button>
+      <div class="editor-total">
+        <span
+          >Estimasi total
+          <small>· Diverifikasi server saat disimpan</small></span
+        ><strong id="editor-total" aria-live="polite">{{
+          money(total)
+        }}</strong>
+      </div>
+      <div
+        id="editor-limit-error"
+        class="form-error"
+        role="alert"
+        tabindex="-1"
+        [hidden]="total <= 1000000000000"
+      >
+        Total request maksimal Rp1 triliun.
+      </div>
+    </div>
+    <div class="modal-foot">
+      <small
+        >Draft boleh disimpan tanpa barang. Minimal satu barang diperlukan untuk
+        submit.</small
+      >
+      <div class="action-buttons">
+        <button class="btn" type="button" id="cancel-editor" (click)="close()">
+          Batal</button
+        ><button class="btn primary" type="submit">
+          Simpan draft <app-icon name="arrow" />
+        </button>
+      </div>
+    </div>
+  </form>
+</dialog>

@@ -1,0 +1,4 @@
+app:
+  seed-demo: false
+  secure-cookie: true
+  allowed-origins: ${ALLOWED_ORIGINS:http://127.0.0.1:3000}

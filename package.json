@@ -1,25 +1,23 @@
 {
   "name": "nawakara-purchase-request",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Enterprise purchase request assessment: transactional workflow, audit trail and role-based approval.",
+  "description": "Angular + Spring Boot enterprise purchase request assessment",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
-    "test": "node --test",
-    "check": "node --check src/server.js && node --check src/app.js && node --check src/service.js && node --check public/app.js",
-    "seed": "node scripts/seed.js",
-    "screenshot": "node scripts/screenshot.js"
-  },
-  "dependencies": {
-    "express": "^5.1.0",
-    "helmet": "^8.1.0"
+    "install:frontend": "npm ci --prefix frontend",
+    "build": "npm run build --prefix frontend && node scripts/maven.mjs -q -DskipTests clean package",
+    "start": "node scripts/start.mjs",
+    "dev": "npm start --prefix frontend",
+    "backend": "node scripts/maven.mjs -pl backend spring-boot:run",
+    "test": "node scripts/maven.mjs -q test",
+    "screenshot": "node scripts/screenshot.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0"
+    "@playwright/test": "1.66.1",
+    "prettier": "^3.7.4"
   }
 }

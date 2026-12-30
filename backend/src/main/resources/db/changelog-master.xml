@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+  <changeSet id="001-initial" author="procura">
+    <preConditions onFail="MARK_RAN"><not><tableExists tableName="users"/></not></preConditions>
+    <sqlFile path="001_initial.sql" relativeToChangelogFile="true" splitStatements="true"/>
+  </changeSet>
+  <changeSet id="002-zero-price" author="procura"><sqlFile path="002_allow_zero_price.sql" relativeToChangelogFile="true" splitStatements="true"/></changeSet>
+  <changeSet id="003-audit-update" author="procura"><sql splitStatements="false">CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON approval_history BEGIN SELECT RAISE(ABORT, 'Audit history is immutable'); END;</sql></changeSet>
+  <changeSet id="004-audit-delete" author="procura"><sql splitStatements="false">CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON approval_history BEGIN SELECT RAISE(ABORT, 'Audit history is immutable'); END;</sql></changeSet>
+</databaseChangeLog>

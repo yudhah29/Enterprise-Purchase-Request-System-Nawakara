@@ -1,44 +1,43 @@
-# Panduan technical walkthrough
+# Panduan technical walkthrough — Angular + Spring Boot
 
-Gunakan dokumen ini untuk memahami dan memeriksa implementasi sebelum dikumpulkan. Coba jalankan setiap alur, baca file yang disebutkan, dan sesuaikan keputusan teknis yang ingin Anda pertahankan saat diskusi.
+## Urutan membaca kode
 
-## Mulai membaca dari mana?
+1. `frontend/src/main.ts`: bootstrap Angular, HttpClient dan change detection.
+2. `frontend/src/app/app.component.ts`: mengatur login, daftar/detail, notifikasi dan keputusan.
+3. `frontend/src/app/editor.component.ts`: Reactive Forms/FormArray, validasi, uang dan fokus input.
+4. `frontend/src/app/api.service.ts`: kontrak JSON, current user dan CSRF header.
+5. `backend/.../api/ApiController.java`: endpoint, DTO validation, status HTTP dan cookie.
+6. `backend/.../config/SecurityConfig.java` dan `auth/AuthService.java`: session, CSRF, Origin, peran dan password.
+7. `backend/.../request/RequestService.java`: aturan bisnis dan `@Transactional`.
+8. `backend/src/main/resources/db/`: Liquibase dan SQL constraint.
+9. `backend/src/test/java/.../PurchaseRequestTest.java`: bukti aturan bisnis dan failure paths.
 
-1. `src/server.js`: membuka database dan menjalankan server.
-2. `src/database.js` dan folder `migrations/`: migration, tabel, constraint, transaksi. Migration kedua mengizinkan harga Rp0 sesuai contoh assessment tanpa menghapus data lama.
-3. `src/service.js`: aturan inti. Baca `validateDraft`, `create`, `update`, lalu `transition`.
-4. `src/app.js` dan `src/auth.js`: login, cookie, session, CSRF, HTTP status dan pemanggilan service.
-5. `public/app.js`: bagaimana form memanggil API dan membawa versi terbaru.
-6. `test/api.test.js`: contoh konkret aturan yang diterima/ditolak server.
+## Penjelasan keputusan teknis
 
-## Pertanyaan yang mungkin muncul
+**Mengapa Angular?** Sesuai pengalaman utama kandidat. Komponen memisahkan halaman, HttpClient mengakses API, dan Reactive Forms/FormArray cocok untuk form barang dinamis. Binding template menghindari penyusunan HTML dari string data pengguna.
 
-**Kenapa SQLite?** Database relasional dengan transaksi, foreign key dan constraint, tetapi reviewer tidak perlu memasang server database. Kekurangannya satu writer dan operasi sinkron; untuk skala besar pilih PostgreSQL.
+**Mengapa Spring Boot?** REST controller, Bean Validation, Spring Security dan transaction management memberi struktur yang familiar dan mudah dijelaskan. Aturan bisnis tetap dipusatkan di service, bukan disebar di controller/frontend.
 
-**Kenapa tidak memakai JWT?** Session server-side memudahkan expiry dan revocation saat logout. Browser hanya memegang token acak HttpOnly. JWT tidak dibutuhkan untuk aplikasi satu origin ini.
+**Mengapa SQLite dan JdbcTemplate?** Reviewer tidak perlu memasang server database. Database lama bisa dipakai langsung. SQL eksplisit memudahkan menunjukkan conditional update, constraint dan audit. Tidak menggunakan JPA karena dukungan dialek SQLite dan kebutuhan mempertahankan skema akan menambah kerumitan untuk assessment ini.
 
-**Kenapa ada CSRF token padahal cookie SameSite sudah Strict?** Ini lapisan pemeriksaan tambahan untuk perubahan data. Browser mengirim cookie otomatis, sedangkan aplikasi harus mengambil dan mengirim CSRF token secara eksplisit. Pemeriksaan Origin juga dilakukan untuk mutation dari browser.
+**Bagaimana dua manajer bersamaan?** `@Transactional` memakai SQLite IMMEDIATE. Transaksi pertama mengunci writer sebelum memeriksa versi/status, kemudian menaikkan versi. Transaksi kedua melihat versi berbeda dan mendapat 409. Tes memakai dua thread HTTP dengan koneksi terpisah.
 
-**Kenapa role tidak dikirim lewat frontend?** Frontend bisa dimanipulasi. Identitas dan role berasal dari tabel session/users setiap request. Menyembunyikan tombol hanya membantu pengalaman pengguna; server tetap menolak aksi terlarang.
+**Bagaimana bila audit gagal?** Exception insert history keluar dari service dan Spring me-rollback seluruh transaksi. Tes menggunakan trigger yang sengaja menggagalkan history, lalu memeriksa status, versi dan barang tidak berubah.
 
-**Bagaimana dua manajer yang approve bersamaan?** Keduanya membawa versi yang sama. Transaksi pertama mengunci writer, memvalidasi status/versi, lalu mengubah versi. Transaksi berikutnya melihat versi sudah berubah dan mendapat 409. Audit dicatat hanya untuk keputusan yang menang.
+**Mengapa cookie dan CSRF, bukan JWT?** Session disimpan pada SQLite sehingga mudah dicabut saat logout dan kompatibel dengan database sebelumnya. HttpOnly melindungi akses cookie dari JavaScript. CSRF token dan pemeriksaan Origin melindungi perubahan data dari browser.
 
-**Bagaimana jika status berhasil berubah tetapi audit gagal?** Keduanya berada dalam transaksi yang sama. Gagal audit menyebabkan rollback status dan versi. Tes membuktikannya menggunakan trigger yang sengaja menggagalkan insert history.
+**Kenapa Spring Security STATELESS tetapi ada session?** STATELESS menonaktifkan `HttpSession` milik servlet. Identitas request tetap dimuat dari tabel session aplikasi melalui filter. Jadi ini opaque database session, bukan JWT dan bukan JSESSIONID.
 
-**Kenapa total tidak dipercaya dari browser?** Nilai request bisa diubah melalui DevTools atau HTTP client. Server memvalidasi quantity/price dan menghitung ulang; field total dari client diabaikan. Subtotal database adalah generated column.
+**Mengapa harga nol diizinkan?** Simulator assessment membolehkan harga ≥ 0. Yang dilarang adalah submit tanpa barang. Nilai disimpan dalam rupiah penuh tanpa pecahan, dengan batas total agar aritmetika tetap aman.
 
-**Kenapa uang memakai integer?** Cakupannya rupiah penuh, sehingga integer menghindari pembulatan floating point. Batas total mencegah overflow dan hilangnya presisi JavaScript. Jika perlu pecahan/currency lain, aturan representasi dan rounding harus dibuat eksplisit.
+**Bagaimana data/password lama dipertahankan?** Liquibase mengenali skema lama dan tidak membuat ulang tabel yang sudah ada. Password baru memakai BCrypt, sedangkan verifier tetap mendukung hash scrypt versi Node. Kredensial lama tidak perlu direset.
 
-**Bisa edit setelah submit atau approve request sendiri?** Tidak. Edit/submit hanya pemilik draft. Approve/reject hanya manajer untuk request Submitted milik orang lain. Rejected/Approved final.
+## Demo singkat
 
-**Apa yang belum dikerjakan?** Single-stage approval, maksimum 200 request di list, tidak ada attachment/user management, tidak ada pagination server atau idempotency key untuk create. Batasan dan rencana pengembangan ada pada `ARCHITECTURE.md`.
+1. Login karyawan dan buat draft; tunjukkan autofocus, Enter, validasi dan total.
+2. Batalkan salah satu modal untuk membuktikan tidak ada perubahan data.
+3. Submit, lalu login sebagai manajer. Putuskan dari kolom Aksi atau detail.
+4. Tunjukkan alasan penolakan wajib, status final dan audit trail.
+5. Jalankan `npm test`; jelaskan tes E1–E6, concurrency, rollback dan keamanan.
 
-## Latihan demo singkat
-
-1. Tunjukkan create/edit draft dan total yang berubah.
-2. Submit sebagai karyawan, lalu tunjukkan bahwa edit tidak tersedia.
-3. Login manajer, tolak tanpa alasan untuk melihat validasi; isi alasan untuk menyimpan keputusan.
-4. Lihat riwayat dan status final.
-5. Jalankan `npm test`, lalu jelaskan tes concurrency dan rollback.
-
-Jika memakai dua tab dengan session berbeda, gunakan dua browser profile atau incognito. Tab dalam profil yang sama berbagi cookie, sehingga logout/login di satu tab mengubah session tab lain juga.
+Gunakan profil browser terpisah/incognito jika ingin membandingkan dua akun sekaligus; tab pada profil yang sama berbagi cookie. Asumsi dan keterbatasan lengkap ada di `ARCHITECTURE.md`.

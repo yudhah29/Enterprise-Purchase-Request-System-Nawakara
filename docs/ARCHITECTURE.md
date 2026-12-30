@@ -1,16 +1,29 @@
-# Architecture and decisions
+# Architecture overview and technical assumptions
 
-Procura is a small same-origin web application: an Express HTTP layer serves a static JavaScript frontend and a JSON API. The service layer owns authorization, validation, money calculations and workflow transitions. SQLite stores users, sessions, purchase requests, items and audit entries. This keeps installation short and business rules easy to locate for a 3–4 hour assessment.
+Procura uses Angular standalone components and Reactive Forms for the web frontend, Spring Boot REST controllers for the API, Spring Security for the request authentication pipeline, and SQLite through Spring JDBC for persistence. Purchase-request rules are concentrated in a transactional service. Liquibase manages schema upgrades. A production Angular build is packaged inside the executable Spring Boot JAR, keeping the deployment same-origin and easy to run.
 
 ```mermaid
 flowchart LR
-  UI[HTML / CSS / browser JS] -->|Cookie + CSRF / JSON| HTTP[Express routes and middleware]
-  HTTP --> Auth[Session / role policy]
-  HTTP --> Service[Purchase request service]
-  Auth --> DB[(SQLite)]
-  Service -->|Atomic transaction| DB
-  Migration[Versioned SQL migrations] --> DB
+  Angular[Angular components / Reactive Forms] --> Client[ApiService / HttpClient]
+  Client -->|JSON + cookie + CSRF header| Security[Spring Security filter chain]
+  Security --> Controller[REST controller / Bean Validation]
+  Controller --> Service[RequestService / Transactional]
+  Service --> JDBC[JdbcTemplate]
+  JDBC --> DB[(SQLite)]
+  Liquibase[Liquibase migrations] --> DB
 ```
+
+## Component responsibilities
+
+- `LoginComponent`: credentials and demo-account selection.
+- `RequestListComponent`: authorized requests, dashboard counts, local search/status filters and table actions.
+- `RequestDetailComponent`: items, status, decision controls and audit timeline.
+- `EditorComponent`: typed API payloads, Reactive Forms/FormArray, item validation, preview totals and keyboard/focus behavior.
+- `ConfirmationComponent` + service: one reusable confirmation flow, cancellation and busy/error states.
+- `ApiService`: HttpClient requests, current actor and CSRF header. Angular interpolation renders user data without manually assembling HTML.
+- `ApiController`: resource-oriented endpoints and validated DTOs.
+- `RequestService`: ownership/role checks, workflow, totals, version checks and atomic writes.
+- `AuthService`: password verification and persisted opaque sessions.
 
 ## Data model
 
@@ -23,72 +36,71 @@ erDiagram
   purchase_requests ||--|{ approval_history : records
 ```
 
-The ordered SQL files in `migrations/` define the authoritative schema. `001_initial.sql` creates strict tables, foreign keys, unique request numbers, checks for roles/status/amount ranges, indexed relationships and an immutable history table. `002_allow_zero_price.sql` allows zero prices to match the reference simulator, preserving existing items and their identifiers. `schema_migrations` records applied SQL files; each migration is transactional.
+SQL migrations in `backend/src/main/resources/db/` define strict tables, foreign keys, unique request numbers, generated item subtotals, amount bounds, indexes and immutable-history triggers. The Liquibase baseline skips table creation when migrating an existing Node database. Subsequent change sets preserve item IDs and audit entries. New users receive BCrypt hashes; existing scrypt hashes are verified with their original parameters, so migration does not require resetting passwords.
 
-## Workflow and transaction boundary
+## Workflow and E1–E6
 
 ```mermaid
 stateDiagram-v2
   [*] --> DRAFT: Create
-  DRAFT --> DRAFT: Edit by owner
+  DRAFT --> DRAFT: Owner edits
   DRAFT --> SUBMITTED: Owner submits with items
-  SUBMITTED --> APPROVED: Other manager approves
-  SUBMITTED --> REJECTED: Other manager rejects with reason
+  SUBMITTED --> APPROVED: Another manager approves
+  SUBMITTED --> REJECTED: Another manager rejects with reason
   APPROVED --> [*]
   REJECTED --> [*]
 ```
 
-Every write opens `BEGIN IMMEDIATE` before reading status/version. SQLite reserves the writer lock; another connection waits up to 5 seconds. In that transaction, the service checks actor policy and the client version, updates the request with `WHERE id = ? AND version = ? AND status = ?`, then inserts audit history. If either write fails, `ROLLBACK` restores both. Draft editing also replaces its items inside that transaction.
+| Edge case                | Enforcement                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| E1 Empty submit          | Service returns 422 `EMPTY_ITEMS`; empty drafts may be saved.                              |
+| E2 Unauthorized approval | Actor comes from session; only a manager other than the owner may decide.                  |
+| E3 Final status          | Current state checked inside the same transaction; valid repeated decisions return 409.    |
+| E4 Tampered total        | Server derives totals from validated quantity/price; client totals and status are ignored. |
+| E5 Concurrent decisions  | Version + conditional update + SQLite IMMEDIATE transaction allow one winner.              |
+| E6 Audit failure         | Status/items/history share `@Transactional`; failure rolls back the entire mutation.       |
 
-Versions prevent stale browser tabs from overwriting or deciding outdated data. Locks plus conditional updates ensure that two approval attempts cannot both succeed. Tests send simultaneous HTTP decisions and assert one 200, one 409, and exactly one final decision record. The HTTP test runs against the single-process deployment used here; a dedicated multi-process contention/load test is future work. SQLite is a single-writer database, so high-throughput deployments should move to PostgreSQL and retain equivalent transaction and conditional-update semantics.
+Spring's transaction manager disables JDBC autocommit; the SQLite driver is configured to begin IMMEDIATE transactions. A writer acquires its reservation before reading status/version. Other writers wait up to five seconds, then observe the committed state or fail without partially committing. Conditional updates still require the expected version and state. Tests execute two HTTP decisions on different threads/connections and assert one 200, one 409, and one final audit row.
 
-Audit failure is tested using a temporary database trigger that aborts history insertion. There is no exposed failure-injection API in the running app.
-
-## Confirmation UX
-
-The table exposes approve/reject only to managers for another user's Submitted request. Both table and detail actions share one accessible native dialog with a request summary and a required rejection reason. The same confirmation helper covers save, submit, logout, removing draft items and discarding unsaved changes. Opening or canceling a modal sends no mutation. Escape cancels before processing; while a mutation is pending, cancellation and repeated submission are disabled. Recoverable errors stay in the dialog with the comment intact; stale decisions close the dialog and reload current data for another review. This UI safeguard complements the server's authorization and version checks.
-
-## Input interactions
-
-The editor focuses purpose when opened and the new item's name when adding a row, using quantity 1 and price 0 as defaults. Inline validation and live previews update existing DOM nodes so typing does not lose focus. Invalid lines show a dash, while valid rows contribute to the preview total. Enter navigates item fields without submitting the form; invalid fields retain focus. Save focuses the first invalid field before opening confirmation. After item deletion, focus moves to a neighboring row or the add button; a canceled dialog restores the initiating control. Rejection dialogs focus their mandatory reason. Empty drafts show an explicit hint. These behaviors are exercised through browser keyboard/focus checks.
-
-## Money and totals
-
-All currency is IDR without fractional rupiah; quantity is an integer. Integer arithmetic avoids binary floating-point rounding. Bounds keep multiplication/sums within JavaScript safe integers and SQLite integer limits. Browser totals are previews; the server computes stored request totals from validated item quantity/price, while SQLite generates each line total. Clients cannot set their identity, status, total or audit data.
-
-This assumes one currency, no tax, shipping, discounts, exchange rates or fractional units. If those become requirements, introduce explicit rounding rules and decimal/minor-unit representations appropriate to each currency rather than silently accepting floats.
+Audit-failure tests install temporary aborting triggers in an isolated database. There is no failure-injection endpoint in the application. History triggers prevent normal SQL UPDATE/DELETE; a database administrator who can modify schema is outside this audit protection boundary.
 
 ## Authorization and session design
 
-| Operation      | Employee       | Manager                                     |
-| -------------- | -------------- | ------------------------------------------- |
-| Create         | Own draft      | Own draft                                   |
-| List/detail    | Own only       | All                                         |
-| Edit/submit    | Own draft only | Own draft only                              |
-| Approve/reject | Never          | Submitted request belonging to someone else |
+| Operation      | Employee       | Manager                           |
+| -------------- | -------------- | --------------------------------- |
+| Create         | Own request    | Own request                       |
+| List/detail    | Own only       | All                               |
+| Edit/submit    | Own draft only | Own draft only                    |
+| Approve/reject | Never          | Another owner's Submitted request |
 
-Authentication uses a random opaque cookie; only its SHA-256 digest is stored server-side. Passwords use scrypt with a random salt. Authentication queries use a dummy password hash for unknown accounts. Sessions expire after 8 hours and are revoked at logout. CSRF tokens are separate random values read through the same-origin API and held in browser memory. Cookies are HttpOnly/SameSite=Strict and Secure in production. No role picker can grant permissions: demo buttons only populate a login form.
+An opaque random session token is stored in an HttpOnly/SameSite=Strict cookie; only its SHA-256 digest is stored in SQLite. Sessions expire after eight hours and are revoked at logout. A separate persisted CSRF token is required on authenticated writes, and Origin is checked. Spring Security's filter chain loads the actor and authorities for each request. Standard HTTP sessions, form login and Basic authentication are disabled because the application retains the existing database-session API. Built-in CSRF is disabled only in favor of the explicit persisted-session CSRF check in the filter; CSRF enforcement remains active.
 
-The API checks authorization on each read and write, enforces a 100 KB JSON limit, uses parameterized SQL, rejects cross-origin writes and rate-limits failed login attempts per IP. Helmet supplies browser security headers. Dynamic HTML values are escaped; no user-supplied HTML is rendered.
+Login failures are rate-limited per IP. Passwords use BCrypt, with read compatibility for legacy scrypt. Requests use parameterized SQL, DTO validation and strict integer JSON binding. Production enables Secure cookies and requires HTTPS. The Angular development origin is explicitly permitted for the local proxy; production origins must be configured for the deployment.
+
+## Money and input behavior
+
+Currency is whole IDR and quantity is an integer. Price zero is allowed, matching the assessment simulator. Individual and grand totals are bounded at Rp1 trillion. Java long arithmetic stays within range for the allowed quantity/price bounds, avoiding floating-point money rounding. SQLite generates line totals; server calculations determine request totals. Client totals are previews only.
+
+Reactive Forms owns input state and validity. Stable FormArray controls preserve focus while totals update. New rows focus their name with defaults quantity 1 and price 0. Enter navigates item inputs rather than submitting; invalid inputs retain focus. Save marks errors and focuses the first invalid field. Confirmed removal restores focus to a neighboring row or the add button; canceled actions retain data. Required rejection reasons receive initial focus.
 
 ## Assumptions and trade-offs
 
-- **Simple UI without a framework.** Small enough for readable vanilla JavaScript; no build pipeline needed. DOM rendering is centralized in `public/app.js`. For a larger app, component boundaries and TypeScript would help.
-- **Synchronous SQLite.** Short transactions simplify consistency. Database operations and password verification block the event loop; acceptable for a local assessment with small data, unsuitable for high concurrency without further work.
-- **One approval stage.** Any manager may decide another user's submitted request. Department, spending threshold and delegation policies are outside this assessment.
-- **No resubmission.** Approved/Rejected are terminal; a new request is required after rejection. Records are not deleted.
-- **Draft without items is allowed.** This supports saving work in progress; submit rejects it.
-- **Positive whole quantities; nonnegative whole prices.** Free items are allowed as in the assessment simulator; fractions and negative adjustments are not modeled.
-- **Request date is user-selected.** Valid calendar dates may be past or future; audit timestamps come from the server in UTC.
-- **Random request identifiers.** Readable year-prefixed random numbers avoid sequence race management; a unique constraint prevents duplicates. Numbers are identifiers, not an accounting sequence.
-- **Bounded list.** Returns latest 200 authorized requests; client search/filter covers those records. Pagination and server-side search are future work.
-- **No role/user management.** Demo accounts are explicitly seeded. User names/emails and role snapshots in history are resolved from the users table; role changes and historical identity snapshots would need a migration if user management is added.
-- **Audit records actions and comments.** It does not store a full before/after copy of every draft revision. These snapshots would be useful for stricter compliance requirements.
-- **No idempotency key for creation.** UI disables repeated submissions, but a client retry after a lost create response can create another draft. Idempotency keys are future work; unique request numbers do not deduplicate intent.
-- **No attachments, email notifications, procurement execution or budget module.** Focus remains the requested workflow.
+- One approval stage; any manager may decide another user's submitted request. No departmental/amount-based routing.
+- Approved and Rejected are terminal. A rejected need requires a new request; resubmission is deliberately omitted.
+- Drafts may have zero items; submit requires at least one. Zero total is valid if actual zero-priced items exist.
+- One currency, whole rupiah and whole units; no tax, shipping, discounts, attachments or budget module.
+- Request dates may be past/future valid calendar dates. Audit time comes from the server in UTC; UI displays WIB.
+- Request numbers are year-prefixed random identifiers protected by a unique constraint, not accounting sequences.
+- SQLite was retained to preserve the existing database and simplify local setup. JDBC SQL makes locking, generated columns and migration compatibility explicit; JPA/Hibernate is not used.
+- SQLite supports one writer. This is suitable for an assessment; larger deployments should use PostgreSQL/MySQL and equivalent transactional/version checks. High-contention lock errors currently return generic 500 after rollback.
+- Listing is limited to 200 newest authorized requests; search/filter operate on that bounded set. Server pagination is future work.
+- Navigation is component state; refreshing returns to the list. URL-based Angular routing is future work.
+- No user administration/registration. Fixture accounts are for local demo; production requires trusted provisioning and a separate database.
+- History records actions/comments, not full before/after draft snapshots. Actor names/roles are resolved from the users table, so historical identity snapshots would be needed if user management is added.
+- No creation idempotency key. UI prevents duplicate clicks, but a client retry after a lost create response may create another draft. Idempotency keys are future work.
+- Login rate limiting is in process memory and resets on restart; multi-instance deployment needs shared rate limiting and reviewed proxy settings.
+- Existing sessions may remain active until expiry; logout revokes the current session, not every session belonging to the account.
 
-## Deployment considerations
+## Validation and deployment limits
 
-Default bind is loopback for local evaluation. Production requires HTTPS, proper user provisioning, a persistent database volume and backup/restore strategy. Set `NODE_ENV=production` only with HTTPS; Secure cookies will not work over plain HTTP. The in-memory rate limiter resets on restart, and no reverse proxy is trusted by default. A multi-instance deployment needs a shared limiter, reviewed trusted proxy/Origin settings and a server database. SQLite storage/lock failures currently return a generic 500 after rollback; busy-lock retries or a specific 503 mapping can be added for higher contention. Login generates a new session; other existing sessions remain valid until logout/expiry. Account-wide session revocation is not implemented.
-
-Demo seed is deliberately blocked in production. Development `.env`, SQLite files, `node_modules` and logs are excluded from Git.
+JUnit integration tests use real SQLite, MockMvc and Spring Security; browser smoke checks run the packaged Angular/Spring Boot application. These verify functional behavior, not load capacity or every browser/OS. Deployment requires HTTPS, persistent storage, backup/restore, real account provisioning and monitoring. The default demo profile must not be used for public production deployment. The production profile disables fixture seeding and sets Secure cookies, but existing demo accounts in a reused database are not automatically deleted.

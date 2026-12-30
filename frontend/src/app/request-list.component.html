@@ -1,0 +1,207 @@
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Procurement overview</div>
+    <h1>{{ queue ? "Perlu persetujuan" : "Pengajuan pembelian" }}</h1>
+    <p>
+      {{
+        queue
+          ? "Tinjau kebutuhan tim dan berikan keputusan Anda."
+          : "Semua kebutuhan tim, tertata dalam satu workspace."
+      }}
+    </p>
+  </div>
+  <button class="btn primary" (click)="create.emit()">
+    <app-icon name="plus" /> Buat pengajuan
+  </button>
+</div>
+<section class="stats" aria-label="Ringkasan pengajuan">
+  <article class="stat featured">
+    <div class="stat-top">
+      Total pengajuan<span class="stat-icon"><app-icon name="file" /></span>
+    </div>
+    <div class="stat-value">
+      {{ requests.length.toString().padStart(2, "0") }}
+    </div>
+    <div class="stat-foot">Seluruh pengajuan yang dapat Anda akses</div>
+  </article>
+  @for (
+    stat of [
+      {
+        label: "Menunggu persetujuan",
+        status: "SUBMITTED",
+        icon: "clock",
+        foot: "Siap ditinjau oleh manajer",
+      },
+      {
+        label: "Disetujui",
+        status: "APPROVED",
+        icon: "check",
+        foot: "Pengajuan yang telah disetujui",
+      },
+      {
+        label: "Draft",
+        status: "DRAFT",
+        icon: "edit",
+        foot: "Belum diajukan untuk persetujuan",
+      },
+    ];
+    track stat.status
+  ) {
+    <article class="stat">
+      <div class="stat-top">
+        {{ stat.label
+        }}<span class="stat-icon"><app-icon [name]="stat.icon" /></span>
+      </div>
+      <div class="stat-value">
+        {{ count(stat.status).toString().padStart(2, "0") }}
+      </div>
+      <div class="stat-foot">{{ stat.foot }}</div>
+    </article>
+  }
+</section>
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>{{ queue ? "Antrean persetujuan" : "Daftar pengajuan" }}</h2>
+      <p>
+        {{
+          user.role === "MANAGER"
+            ? "Pantau dan tinjau pengajuan seluruh tim."
+            : "Pantau status dan detail pengajuan Anda."
+        }}
+      </p>
+    </div>
+    <button class="btn sm" (click)="refresh.emit()">
+      <app-icon name="refresh" /> Muat ulang
+    </button>
+  </div>
+  <div class="tools">
+    <div class="tabs" role="group" aria-label="Filter status">
+      @for (f of filters; track f.key) {
+        <button
+          class="tab"
+          [class.active]="filter === f.key"
+          [attr.aria-pressed]="filter === f.key"
+          (click)="filter = f.key"
+        >
+          {{ f.label }}
+        </button>
+      }
+    </div>
+    <label class="search"
+      ><app-icon name="search" /><input
+        type="search"
+        placeholder="Cari nomor, keperluan, pemohon…"
+        aria-label="Cari pengajuan"
+        [(ngModel)]="search"
+    /></label>
+  </div>
+  <div id="request-table">
+    @if (rows.length) {
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Nomor &amp; keperluan</th>
+              <th>Pemohon</th>
+              <th>Tanggal</th>
+              <th class="num">Total pengajuan</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows; track r.id) {
+              <tr>
+                <td>
+                  <div class="request-number">{{ r.number }}</div>
+                  <div class="purpose-cell" [title]="r.purpose">
+                    {{ r.purpose }}
+                  </div>
+                </td>
+                <td data-label="Pemohon">
+                  <div class="requester">
+                    <span class="avatar">{{ initials(r.requester_name) }}</span>
+                    <div>
+                      {{ r.requester_name
+                      }}<small>{{ r.item_count }} barang</small>
+                    </div>
+                  </div>
+                </td>
+                <td class="muted" data-label="Tanggal">
+                  {{ date(r.request_date) }}
+                </td>
+                <td class="num amount" data-label="Total pengajuan">
+                  {{ money(r.total_rupiah) }}
+                </td>
+                <td data-label="Status">
+                  <span [class]="'badge ' + r.status">{{
+                    labels[r.status]
+                  }}</span>
+                </td>
+                <td data-label="Aksi">
+                  <div class="row-actions">
+                    <button
+                      class="btn sm"
+                      [attr.data-detail]="r.id"
+                      [attr.aria-label]="'Lihat detail ' + r.number"
+                      (click)="detail.emit(r.id)"
+                    >
+                      <app-icon name="eye" /> Detail
+                    </button>
+                    @if (canDecide(r)) {
+                      <button
+                        class="btn sm primary"
+                        data-row-action="approve"
+                        [attr.aria-label]="'Setujui ' + r.number"
+                        (click)="
+                          decision.emit({ request: r, action: 'approve' })
+                        "
+                      >
+                        <app-icon name="check" /> Setujui</button
+                      ><button
+                        class="btn sm danger"
+                        data-row-action="reject"
+                        [attr.aria-label]="'Tolak ' + r.number"
+                        (click)="
+                          decision.emit({ request: r, action: 'reject' })
+                        "
+                      >
+                        <app-icon name="close" /> Tolak
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span
+          >Menampilkan {{ rows.length }} dari
+          {{ requests.length }} pengajuan</span
+        ><span>Terbaru terlebih dahulu · Maks. 200 pengajuan</span>
+      </div>
+    } @else {
+      <div class="empty">
+        <app-icon name="file" /><strong>Belum ada pengajuan di sini</strong>
+        <p>
+          {{
+            search || filter !== "ALL"
+              ? "Coba kata pencarian atau filter status yang lain."
+              : queue
+                ? "Tidak ada pengajuan yang perlu Anda tinjau."
+                : "Buat pengajuan pertama untuk kebutuhan tim Anda."
+          }}
+        </p>
+      </div>
+    }
+  </div>
+</section>
+<footer class="footnote">
+  <span
+    ><app-icon name="shield" /> Total diverifikasi di server · Waktu dalam
+    WIB</span
+  ><span>PROCURA &nbsp;/&nbsp; PURCHASE WORKSPACE</span>
+</footer>

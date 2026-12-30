@@ -4,3 +4,9 @@ data/
 test-results/
 playwright-report/
 *.log
+**/target/
+**/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/out-tsc/
+backend/data/

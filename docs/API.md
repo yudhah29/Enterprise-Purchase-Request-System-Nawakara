@@ -24,12 +24,11 @@ Errors:
 | 200  | Successful read/update/transition/login                       |
 | 201  | Draft created                                                 |
 | 204  | Logged out                                                    |
-| 400  | Invalid JSON                                                  |
+| 400  | Invalid JSON or incompatible numeric/string types             |
 | 401  | Invalid credentials, absent or expired session                |
 | 403  | Role/ownership violation, CSRF failure, cross-origin mutation |
 | 404  | Unknown resource or resource hidden from employee             |
 | 409  | Stale version or invalid state transition                     |
-| 413  | Request body exceeds 100 KB                                   |
 | 422  | Input validation failed                                       |
 | 429  | Too many login failures (10 per IP / 15 minutes)              |
 | 500  | Unexpected persistence failure; transaction rolled back       |

@@ -1,0 +1,168 @@
+<button class="btn quiet back-btn" (click)="back.emit()">
+  <app-icon name="back" /> Kembali ke daftar
+</button>
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Detail pengajuan</div>
+    <h1>{{ request.number }}</h1>
+    <p>
+      Dibuat {{ timestamp(request.created_at) }} · Versi {{ request.version }}
+    </p>
+  </div>
+  <span [class]="'badge ' + request.status">{{ labels[request.status] }}</span>
+</div>
+<div class="detail-grid">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Informasi pengajuan</h2>
+      @if (canEdit) {
+        <button class="btn sm" (click)="edit.emit(request)">
+          <app-icon name="edit" /> Edit draft
+        </button>
+      }
+    </div>
+    <div class="workflow">
+      <span class="done"><b>1</b> Draft</span><i></i
+      ><span [class.done]="request.status !== 'DRAFT'"><b>2</b> Diajukan</span
+      ><i></i
+      ><span
+        [class.done]="
+          request.status === 'APPROVED' || request.status === 'REJECTED'
+        "
+        ><b>3</b> Keputusan</span
+      >
+    </div>
+    <dl class="detail-meta">
+      <div>
+        <dt>Pemohon</dt>
+        <dd>
+          {{ request.requester_name }}<br /><small>{{
+            request.requester_email
+          }}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>Tanggal pengajuan</dt>
+        <dd>{{ date(request.request_date) }}</dd>
+      </div>
+      <div class="detail-purpose">
+        <dt>Keperluan pembelian</dt>
+        <dd>{{ request.purpose }}</dd>
+      </div>
+    </dl>
+    <div class="table-scroll">
+      <table class="detail-table">
+        <thead>
+          <tr>
+            <th>Barang</th>
+            <th class="num">Jumlah</th>
+            <th class="num">Harga satuan</th>
+            <th class="num">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of request.items; track item.id) {
+            <tr>
+              <td>{{ item.name }}</td>
+              <td class="num">{{ item.quantity }}</td>
+              <td class="num">{{ money(item.unit_price_rupiah) }}</td>
+              <td class="num amount">{{ money(item.line_total_rupiah!) }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="4" class="muted">
+                Draft ini belum memiliki barang.
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="total-row">
+      <div>
+        Total pengajuan<br /><small
+          >{{ request.items.length }} barang · IDR</small
+        >
+      </div>
+      <strong>{{ money(request.total_rupiah) }}</strong>
+    </div>
+    <div class="detail-actions">
+      @if (canEdit || canDecide) {
+        <label class="field"
+          >{{
+            canDecide
+              ? "Komentar / alasan penolakan"
+              : "Catatan pengajuan (opsional)"
+          }}<textarea
+            [(ngModel)]="comment"
+            maxlength="1000"
+            placeholder="Tambahkan catatan…"
+          ></textarea>
+        </label>
+        <p>
+          {{
+            canDecide
+              ? "Pastikan kebutuhan dan nominal sesuai sebelum memberikan keputusan. Keputusan akhir tidak dapat diubah."
+              : "Setelah diajukan, detail barang tidak dapat diubah. Pastikan semua kebutuhan sudah sesuai."
+          }}
+        </p>
+        <div class="action-buttons">
+          @if (canEdit) {
+            <button class="btn primary" (click)="act('submit')">
+              <app-icon name="arrow" /> Ajukan untuk persetujuan
+            </button>
+          } @else {
+            <button class="btn primary" (click)="act('approve')">
+              <app-icon name="check" /> Setujui pengajuan</button
+            ><button class="btn danger" (click)="act('reject')">
+              <app-icon name="close" /> Tolak pengajuan
+            </button>
+          }
+        </div>
+      } @else {
+        <p>
+          {{
+            request.status === "SUBMITTED"
+              ? "Pengajuan sedang menunggu keputusan manajer. Pemohon tidak dapat menyetujui pengajuannya sendiri."
+              : request.status === "DRAFT"
+                ? "Draft hanya dapat diubah dan diajukan oleh pemiliknya."
+                : "Pengajuan ini sudah memiliki keputusan akhir. Status dan detail barang tidak dapat diubah."
+          }}
+        </p>
+      }
+    </div>
+  </section>
+  <aside>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Riwayat aktivitas</h2>
+        <small>{{ request.history.length }} aktivitas</small>
+      </div>
+      <div class="history">
+        @for (h of request.history.slice().reverse(); track h.id) {
+          <article [class]="'history-item ' + h.action">
+            <h3>{{ actions[h.action] }}</h3>
+            <p>
+              {{ h.actor_name }} ·
+              {{ h.actor_role === "MANAGER" ? "Manajer" : "Karyawan" }}
+            </p>
+            <time [attr.datetime]="h.occurred_at">{{
+              timestamp(h.occurred_at)
+            }}</time>
+            @if (h.comment) {
+              <p class="history-comment">{{ h.comment }}</p>
+            }
+          </article>
+        }
+      </div>
+      <div class="history-note">
+        <app-icon name="shield" /> Aktivitas tersimpan otomatis bersama
+        perubahan pengajuan.
+      </div>
+    </section>
+    <p class="version-note">
+      Versi {{ request.version }} · Pembaruan terakhir
+      {{ timestamp(request.updated_at) }}
+    </p>
+  </aside>
+</div>
