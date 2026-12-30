@@ -20,6 +20,6 @@ CLEAN_CHECKOUT_VERIFICATION_PASSED
 
 Pengujian browser pada implementasi yang sama sebelumnya juga lulus melalui `npm run screenshot`. Script tersebut menjalankan aplikasi Angular/Spring Boot dengan database sementara dan menghasilkan sembilan screenshot. Mode development Angular port 4200, proxy API, dan login ke backend Spring Boot juga telah diperiksa.
 
-Repository mencakup konfigurasi GitHub Actions, tetapi workflow remote belum dijalankan karena belum ada remote repository yang dikonfigurasi. Pengujian ini memeriksa fungsi dan setup lokal, bukan kapasitas beban atau semua kombinasi browser/OS.
+Repository mencakup konfigurasi GitHub Actions. Status workflow remote dapat diperiksa pada [tab Actions](https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara/actions); hasil lokal di atas tidak menyatakan bahwa CI remote sudah lulus. Pengujian ini memeriksa fungsi dan setup lokal, bukan kapasitas beban atau semua kombinasi browser/OS.
 
 Commit setelah `4acf688` pada persiapan submission hanya menambahkan checklist, teks email, dan laporan ini.

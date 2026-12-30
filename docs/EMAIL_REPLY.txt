@@ -5,7 +5,7 @@ Hi Pak Damar and Bu Ratna,
 Thank you for the opportunity to complete the coding challenge.
 
 Please find my Enterprise Purchase Request System submission here:
-[INSERT_REPOSITORY_URL]
+https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara
 
 The application uses Angular, Java Spring Boot, SQLite, and Liquibase. The repository includes the source code, README and setup instructions, database migrations, API documentation, screenshots of the running application, 24 automated Java tests, and an architecture overview with technical assumptions and known limitations.
 

@@ -2,6 +2,8 @@
 
 Aplikasi assessment Nawakara menggunakan **Angular 21 + Spring Boot 3.5 + Java 17 + SQLite**. Karyawan membuat dan mengajukan permintaan pembelian; manajer menyetujui/menolak, dengan validasi server dan audit trail transaksional.
 
+Repository: [Enterprise Purchase Request System — Nawakara](https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara).
+
 ![Dashboard](docs/screenshots/02-dashboard.png)
 
 ## Setup dari komputer baru
@@ -9,7 +11,7 @@ Aplikasi assessment Nawakara menggunakan **Angular 21 + Spring Boot 3.5 + Java 1
 Prasyarat: **Java/JDK 17+**, **Maven 3.6.3+**, **Node.js 22.13+**, dan npm. Tidak memerlukan database server atau Docker.
 
 ```sh
-git clone <URL-REPOSITORY-ANDA>
+git clone https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara.git nawakara-purchase-request
 cd nawakara-purchase-request
 npm ci
 npm run install:frontend
@@ -131,7 +133,7 @@ Production membutuhkan HTTPS, database terpisah dari fixture demo, provisioning 
 
 ## Migrasi dari versi sebelumnya
 
-Versi Node disimpan pada tag Git `before-angular-spring-migration`. Runtime aktif kini Angular + Spring Boot. File SQLite lama tetap dipakai: Liquibase mengenali tabel yang sudah ada, menerapkan perubahan secara transaksional, dan mempertahankan request, barang, riwayat, pengguna serta hash password. Tabel `schema_migrations` lama dapat tetap ada sebagai catatan historis; migration baru dicatat di `DATABASECHANGELOG` dan `DATABASECHANGELOGLOCK`.
+Versi Node disimpan pada tag Git lokal `before-angular-spring-migration`. Runtime aktif kini Angular + Spring Boot. File SQLite lama tetap dipakai: Liquibase mengenali tabel yang sudah ada, menerapkan perubahan secara transaksional, dan mempertahankan request, barang, riwayat, pengguna serta hash password. Tabel `schema_migrations` lama dapat tetap ada sebagai catatan historis; migration baru dicatat di `DATABASECHANGELOG` dan `DATABASECHANGELOGLOCK`.
 
 ## Checklist submission
 
@@ -142,5 +144,5 @@ Versi Node disimpan pada tag Git `before-angular-spring-migration`. Runtime akti
 - [x] Screenshot aplikasi berjalan.
 - [x] Minimal 3 automated tests; tersedia 24 tes Java dan browser smoke checks.
 - [x] Architecture overview, asumsi, keterbatasan dan rencana pengembangan.
-- [ ] Push repository ke GitHub/GitLab dan pastikan reviewer dapat mengaksesnya.
+- [x] Repository submission: https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara.
 - [ ] Balas email rekrutmen sebelum **30 Desember 2026, 20.00 WIB**.
