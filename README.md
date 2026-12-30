@@ -130,19 +130,3 @@ java -jar backend/target/purchase-request.jar --spring.profiles.active=productio
 ```
 
 Production membutuhkan HTTPS, database terpisah dari fixture demo, provisioning akun sungguhan, volume persisten, backup dan pengaturan `ALLOWED_ORIGINS`. Aplikasi assessment belum menyediakan halaman administrasi akun. File `.env.example` hanya contoh; Java membaca environment proses atau argumen Spring Boot, tidak otomatis membaca `.env`.
-
-## Migrasi dari versi sebelumnya
-
-Versi Node disimpan pada tag Git lokal `before-angular-spring-migration`. Runtime aktif kini Angular + Spring Boot. File SQLite lama tetap dipakai: Liquibase mengenali tabel yang sudah ada, menerapkan perubahan secara transaksional, dan mempertahankan request, barang, riwayat, pengguna serta hash password. Tabel `schema_migrations` lama dapat tetap ada sebagai catatan historis; migration baru dicatat di `DATABASECHANGELOG` dan `DATABASECHANGELOGLOCK`.
-
-## Checklist submission
-
-- [x] Source code dengan Git repository lokal.
-- [x] README dan instruksi setup.
-- [x] Schema/migration melalui Liquibase.
-- [x] Dokumentasi API.
-- [x] Screenshot aplikasi berjalan.
-- [x] Minimal 3 automated tests; tersedia 24 tes Java dan browser smoke checks.
-- [x] Architecture overview, asumsi, keterbatasan dan rencana pengembangan.
-- [x] Repository submission: https://github.com/yudhah29/Enterprise-Purchase-Request-System-Nawakara.
-- [ ] Balas email rekrutmen sebelum **30 Desember 2026, 20.00 WIB**.
